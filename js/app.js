@@ -2,6 +2,11 @@ import {
   ACCOUNT_TYPES,
   TRANSACTION_KINDS,
   resolveDoubleEntry,
+  getTransactionLines,
+  getTransactionTotalAmount,
+  getLiabilityCreditsInTx,
+  getNextAccountCode,
+  checkAccountDeletionIntegrity,
   buildTAccounts,
   computeDashboardSummary,
   computeWeeklyReport,
@@ -30,24 +35,57 @@ import {
   refreshAllMarketData,
   fetchUsdMxnRate,
 } from './investments.js';
+import {
+  exportPendingToOFX,
+  exportLedgerToCSV,
+  processRecurringRules,
+  getExpenseBudgetImpact,
+  getDueAndUpcomingAlerts,
+  generateAlertICS,
+  triggerTestNotification,
+} from './finance-modules.js';
+import {
+  renderRegistroView,
+  renderPresupuestosView,
+  renderAmortizacionView,
+  renderInformesView,
+} from './views-extra.js';
 
 const TASK_CATEGORIES = ['Escuela', 'Finanzas', 'Personal', 'Trabajo', 'Otro'];
 
 const appState = loadState();
 
 const ui = {
-  tab: 'resumen', // 'resumen' | 'cuentas-t' | 'movimientos' | 'tareas'
-  tFilterType: 'all', // 'all' | 'activo' | 'pasivo' | 'capital' | 'ingresos' | 'gastos'
-  tMonthFilter: 'all', // 'all' | 'YYYY-MM'
+  tab: 'resumen', // 'resumen' | 'registro' | 'contabilidad' | 'presupuestos' | 'amortizacion' | 'informes' | 'inversiones' | 'tareas'
+  regSubTab: 'capturar', // 'capturar' | 'recurrentes'
+  capKind: 'gasto',
+  capMultiMode: false,
+  capConcept: '',
+  capAmount: '',
+  capDate: getTodayISO(),
+  capPrimaryId: '',
+  capSecondaryId: '',
+  capNotes: '',
+  capMultiLines: [],
+  contaSubTab: 'cuentas-t', // 'cuentas-t' | 'diario'
+  tFilterType: 'all',
+  tActivityFilter: 'active', // 'all' | 'active' | 'settled'
+  tMonthFilter: 'all',
   tViewMode: 'cards', // 'cards' | 'balanza'
-  tShowEmpty: false,
+  movSearch: '',
   movKindFilter: 'all',
   movMonthFilter: 'all',
-  movSearch: '',
-  taskFilter: 'pendientes', // 'pendientes' | 'hoy' | 'vencidas' | 'todas' | 'completadas'
+  movOnlyPending: false,
+  budgetMonth: getCurrentMonthISO(),
+  amortSubTab: 'planes', // 'planes' | 'notificaciones'
+  amortOnlyPending: false,
+  infSubTab: 'balance', // 'balance' | 'resultados' | 'semanal' | 'cierre'
+  erMonthFilter: 'all',
+  selectedClosedPeriodId: '',
+  taskFilter: 'pendientes',
   taskCategory: 'all',
   reportWeekStart: getWeekStartISO(),
-  invViewMode: 'portafolio', // 'portafolio' | 'reporte_mensual'
+  invViewMode: 'portafolio',
   invTypeFilter: 'all',
   invReportMonth: getCurrentMonthISO(),
   invRefreshing: false,
@@ -64,10 +102,14 @@ const els = {
   btnCloseDrawer: document.getElementById('btn-close-drawer'),
   drawerItems: document.querySelectorAll('[data-drawer-tab]'),
   drawerOpenSettings: document.getElementById('drawer-open-settings'),
+  drawerExportOfx: document.getElementById('drawer-export-ofx'),
+  drawerExportCsv: document.getElementById('drawer-export-csv'),
+  drawerPendingBadge: document.getElementById('drawer-pending-badge'),
+  drawerAlertsBadge: document.getElementById('drawer-alerts-badge'),
   drawerInvBadge: document.getElementById('drawer-inv-badge'),
   drawerTasksBadge: document.getElementById('drawer-tasks-badge'),
   tabItems: document.querySelectorAll('.tab-item'),
-  tasksBadge: document.getElementById('tasks-badge'),
+  tabPendingBadge: document.getElementById('tab-pending-badge'),
   modalBackdrop: document.getElementById('modal-backdrop'),
   modalSheet: document.getElementById('modal-sheet'),
   toast: document.getElementById('toast'),
@@ -83,6 +125,14 @@ function init() {
   applyTheme();
   bindGlobalEvents();
   registerServiceWorker();
+
+  // CU-14: Verificar y generar asientos recurrentes vencidos al abrir la app
+  const generatedRec = processRecurringRules(appState, getTodayISO());
+  if (generatedRec > 0) {
+    saveState(appState);
+    setTimeout(() => showToast(`🔁 ${generatedRec} asiento(s) recurrente(s) generado(s)`), 500);
+  }
+
   render();
 }
 
@@ -222,11 +272,23 @@ function bindGlobalEvents() {
     openSettingsModal();
   });
 
+  els.drawerExportOfx?.addEventListener('click', () => {
+    closeDrawer();
+    handleExportOFX();
+  });
+
+  els.drawerExportCsv?.addEventListener('click', () => {
+    closeDrawer();
+    handleExportCSV();
+  });
+
   els.fab.addEventListener('click', () => {
     if (ui.tab === 'tareas') {
       openTaskModal();
     } else if (ui.tab === 'inversiones') {
       openInvestmentModal();
+    } else if (ui.tab === 'amortizacion' && ui.amortSubTab === 'notificaciones') {
+      openAlertModal(null);
     } else {
       openTransactionModal();
     }
@@ -251,22 +313,91 @@ function bindGlobalEvents() {
     if (!file) return;
     try {
       const text = await file.text();
-      const restored = parseBackupJSON(text);
-      Object.assign(appState, restored);
-      applyTheme();
-      closeModal();
-      persistAndRender('Respaldo restaurado correctamente');
+      const parsed = parseBackupJSON(text);
+      openRestoreConfirmModal(parsed);
     } catch (err) {
       alert(err.message || 'No se pudo leer el archivo de respaldo.');
     }
   });
 }
 
+function handleExportOFX() {
+  const { exportedCount } = exportPendingToOFX(appState);
+  if (exportedCount === 0) {
+    showToast('No hay asientos "Por revisar" pendientes para exportar');
+    return;
+  }
+  persistAndRender(`OFX descargado (${exportedCount} asientos marcados como Revisados)`);
+}
+
+function handleExportCSV() {
+  if (appState.transactions.length === 0) {
+    showToast('No hay asientos en el Diario para exportar');
+    return;
+  }
+  exportLedgerToCSV(appState.transactions, appState.accounts);
+  showToast('Libro Diario CSV descargado');
+}
+
+function openRestoreConfirmModal(parsed) {
+  const s = parsed.summary;
+  openModal();
+  els.modalSheet.innerHTML = `
+    <div class="sheet-handle"></div>
+    <div class="sheet-header">
+      <h2 class="sheet-title">⚠️ Confirmar restauración</h2>
+      <button class="sheet-close" id="close-modal" type="button">✕</button>
+    </div>
+    <p style="font-size:13.5px; color:var(--text-secondary); margin:0 0 12px; line-height:1.45;">
+      Al restaurar este respaldo <strong>se reemplazarán todos tus datos actuales</strong> por el contenido del archivo:
+    </p>
+    <div class="card" style="background:var(--surface-2); padding:12px; margin-bottom:14px; font-size:12.5px; line-height:1.6;">
+      <div>• <strong>${s.accounts}</strong> cuentas contables</div>
+      <div>• <strong>${s.transactions}</strong> asientos activos · <strong>${s.closedPeriods}</strong> ejercicios cerrados</div>
+      <div>• <strong>${s.budgets}</strong> presupuestos · <strong>${s.recurringRules}</strong> reglas recurrentes</div>
+      <div>• <strong>${s.amortizationPlans}</strong> planes de amortización · <strong>${s.alerts}</strong> alertas</div>
+      <div>• <strong>${s.investments}</strong> inversiones · <strong>${s.tasks}</strong> tareas</div>
+    </div>
+    <div class="btn-row">
+      <button id="btn-cancel-restore" class="btn btn-secondary" style="flex:1" type="button">Cancelar</button>
+      <button id="btn-confirm-restore" class="btn btn-danger" style="flex:1" type="button">Sí, reemplazar y restaurar</button>
+    </div>
+  `;
+  document.getElementById('close-modal').addEventListener('click', closeModal);
+  document.getElementById('btn-cancel-restore').addEventListener('click', closeModal);
+  document.getElementById('btn-confirm-restore').addEventListener('click', () => {
+    Object.assign(appState, parsed.state);
+    applyTheme();
+    closeModal();
+    persistAndRender('Respaldo completo y alertas restaurados');
+  });
+}
+
+function getViewsContext() {
+  return {
+    appState,
+    ui,
+    els,
+    escapeHTML,
+    formatDateShort,
+    formatMonthLabel,
+    persistAndRender,
+    showToast,
+    openModal,
+    closeModal,
+    openTransactionModal,
+    navigateToTab,
+    renderTxRowHTML,
+    bindTxRowEvents,
+    openAlertModal,
+    renderReporteSemanal: (targetEl) => renderReporte(targetEl),
+  };
+}
+
 /* =========================================================
    MAIN RENDER ROUTER
    ========================================================= */
 function render() {
-  // Update active tab bar & side drawer
   els.tabItems.forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.tab === ui.tab);
   });
@@ -274,50 +405,46 @@ function render() {
     btn.classList.toggle('active', btn.dataset.drawerTab === ui.tab);
   });
 
-  // Update pending tasks badge & investments badge
-  const pendingCount = appState.tasks.filter((t) => !t.completed).length;
-  if (pendingCount > 0) {
-    const label = pendingCount > 99 ? '99+' : String(pendingCount);
-    els.tasksBadge.textContent = label;
-    els.tasksBadge.classList.remove('hidden');
-    if (els.drawerTasksBadge) {
-      els.drawerTasksBadge.textContent = label;
-      els.drawerTasksBadge.classList.remove('hidden');
-    }
-  } else {
-    els.tasksBadge.classList.add('hidden');
-    els.drawerTasksBadge?.classList.add('hidden');
-  }
-
-  const invCount = appState.investments?.length || 0;
-  if (els.drawerInvBadge) {
-    if (invCount > 0) {
-      els.drawerInvBadge.textContent = String(invCount);
-      els.drawerInvBadge.classList.remove('hidden');
+  // Badges: asientos por revisar, alertas vencidas/próximas, inversiones, tareas
+  const pendingReviewCount = appState.transactions.filter((t) => (t.reviewStatus || 'pending') !== 'reviewed').length;
+  const setBadge = (el, count) => {
+    if (!el) return;
+    if (count > 0) {
+      el.textContent = count > 99 ? '99+' : String(count);
+      el.classList.remove('hidden');
     } else {
-      els.drawerInvBadge.classList.add('hidden');
+      el.classList.add('hidden');
     }
-  }
+  };
+  setBadge(els.tabPendingBadge, pendingReviewCount);
+  setBadge(els.drawerPendingBadge, pendingReviewCount);
+  setBadge(els.drawerAlertsBadge, getDueAndUpcomingAlerts(appState.alerts, 3).length);
+  setBadge(els.drawerInvBadge, appState.investments?.length || 0);
+  setBadge(els.drawerTasksBadge, appState.tasks.filter((t) => !t.completed).length);
 
   // Update header
   const titles = {
-    resumen: ['Resumen', 'Tu balance y tareas de hoy'],
+    resumen: ['Resumen', 'Tu patrimonio, alertas y accesos'],
+    registro: ['Registro', 'Captura simple, multi-cuenta y recurrentes'],
+    contabilidad: ['Contabilidad', 'Cuentas T unificadas y Libro Diario'],
+    presupuestos: ['Presupuestos', 'Límites mensuales por cuenta de gasto'],
+    amortizacion: ['Amortización', 'Planes de pago y alertas de pasivos'],
+    informes: ['Informes', 'Balance, Resultados, Cierre y Semanal'],
     inversiones: ['Inversiones', 'Portafolio, cotizaciones y reporte mensual'],
-    'cuentas-t': ['Cuentas T', 'Esquemas de Mayor automáticos'],
-    movimientos: ['Movimientos', 'Libro diario y registro rápido'],
-    reporte: ['Reporte Semanal', 'Análisis automático de tus movimientos'],
     tareas: ['Tareas', 'Pendientes y recordatorios'],
   };
   const [title, subtitle] = titles[ui.tab] || titles.resumen;
   els.headerTitle.textContent = title;
   els.headerSubtitle.textContent = subtitle;
 
-  // Render active view
+  const ctx = getViewsContext();
   if (ui.tab === 'resumen') renderResumen();
+  else if (ui.tab === 'registro') renderRegistroView(ctx);
+  else if (ui.tab === 'contabilidad') renderContabilidad();
+  else if (ui.tab === 'presupuestos') renderPresupuestosView(ctx);
+  else if (ui.tab === 'amortizacion') renderAmortizacionView(ctx);
+  else if (ui.tab === 'informes') renderInformesView(ctx);
   else if (ui.tab === 'inversiones') renderInversiones();
-  else if (ui.tab === 'cuentas-t') renderCuentasT();
-  else if (ui.tab === 'movimientos') renderMovimientos();
-  else if (ui.tab === 'reporte') renderReporte();
   else if (ui.tab === 'tareas') renderTareas();
 }
 
@@ -329,6 +456,7 @@ function renderResumen() {
   const summary = computeDashboardSummary(appState.transactions, appState.accounts, currentMonth);
   const thisWeek = computeWeeklyReport(appState.transactions, appState.accounts, getWeekStartISO());
   const portfolio = computePortfolioSummary(appState.investments, appState.marketQuotes, appState.marketSettings);
+  const dueAlerts = getDueAndUpcomingAlerts(appState.alerts, 3);
   const today = getTodayISO();
   const pendingTasks = appState.tasks
     .filter((t) => !t.completed)
@@ -345,6 +473,16 @@ function renderResumen() {
     .slice(0, 5);
 
   els.main.innerHTML = `
+    ${dueAlerts.length > 0 ? `
+      <div id="go-alerts-banner" class="alert-banner-card ${dueAlerts.some((a) => a.isOverdue) ? 'overdue' : ''}" role="button" tabindex="0">
+        <div>
+          <div style="font-weight:750; font-size:13.5px;">🔔 ${dueAlerts.length} ${dueAlerts.length === 1 ? 'alerta de Pasivo próxima' : 'alertas de Pasivo próximas'}</div>
+          <div style="font-size:12px; color:var(--text-secondary); margin-top:2px;">${escapeHTML(dueAlerts[0].title)} ${dueAlerts[0].amount ? `· ${formatCurrency(dueAlerts[0].amount)}` : ''}</div>
+        </div>
+        <span style="font-weight:800;">→</span>
+      </div>
+    ` : ''}
+
     <section class="card hero-card">
       <div class="hero-label">Patrimonio Neto (Activos − Deudas)</div>
       <div class="hero-amount num">${formatCurrency(summary.netWorth)}</div>
@@ -369,13 +507,13 @@ function renderResumen() {
         <div class="quick-icon" style="background: var(--green-soft); color: var(--green);">↑</div>
         <span>Ingreso</span>
       </button>
-      <button class="quick-btn" data-quick="transferencia" type="button">
-        <div class="quick-icon" style="background: var(--accent-soft); color: var(--accent);">⇄</div>
-        <span>Transferir</span>
+      <button class="quick-btn" data-quick="presupuestos" type="button">
+        <div class="quick-icon" style="background: var(--accent-soft); color: var(--accent);">🎯</div>
+        <span>Presup.</span>
       </button>
-      <button class="quick-btn" data-quick="tarea" type="button">
-        <div class="quick-icon" style="background: var(--purple-soft); color: var(--purple);">✓</div>
-        <span>Tarea</span>
+      <button class="quick-btn" data-quick="amortizacion" type="button">
+        <div class="quick-icon" style="background: var(--amber-soft); color: var(--amber);">📆</div>
+        <span>Amortiz.</span>
       </button>
     </section>
 
@@ -455,7 +593,7 @@ function renderResumen() {
     <section>
       <div class="section-head">
         <h2 class="section-title">Últimos movimientos</h2>
-        <button class="link-btn" id="go-movimientos" type="button">Ver historial →</button>
+        <button class="link-btn" id="go-movimientos" type="button">Ver Diario →</button>
       </div>
       ${recentTxs.length === 0 ? `
         <div class="empty-state">
@@ -475,20 +613,34 @@ function renderResumen() {
     </section>
   `;
 
-  // Bind dashboard events
+  document.getElementById('go-alerts-banner')?.addEventListener('click', () => {
+    ui.amortSubTab = 'notificaciones';
+    navigateToTab('amortizacion');
+  });
+
   els.main.querySelectorAll('[data-quick]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const q = btn.dataset.quick;
-      if (q === 'tarea') openTaskModal();
+      if (q === 'presupuestos') navigateToTab('presupuestos');
+      else if (q === 'amortizacion') navigateToTab('amortizacion');
       else openTransactionModal(null, q);
     });
   });
 
-  document.getElementById('go-cuentas-t')?.addEventListener('click', () => navigateToTab('cuentas-t'));
-  document.getElementById('go-reporte-banner')?.addEventListener('click', () => navigateToTab('reporte'));
+  document.getElementById('go-cuentas-t')?.addEventListener('click', () => {
+    ui.contaSubTab = 'cuentas-t';
+    navigateToTab('contabilidad');
+  });
+  document.getElementById('go-reporte-banner')?.addEventListener('click', () => {
+    ui.infSubTab = 'semanal';
+    navigateToTab('informes');
+  });
   document.getElementById('go-inv-banner')?.addEventListener('click', () => navigateToTab('inversiones'));
   document.getElementById('go-tareas')?.addEventListener('click', () => navigateToTab('tareas'));
-  document.getElementById('go-movimientos')?.addEventListener('click', () => navigateToTab('movimientos'));
+  document.getElementById('go-movimientos')?.addEventListener('click', () => {
+    ui.contaSubTab = 'diario';
+    navigateToTab('contabilidad');
+  });
   document.getElementById('btn-first-tx')?.addEventListener('click', () => openTransactionModal(null, 'saldo_inicial'));
   document.getElementById('btn-load-demo')?.addEventListener('click', loadDemoData);
 
@@ -497,27 +649,51 @@ function renderResumen() {
 }
 
 /* =========================================================
-   VIEW 2: CUENTAS T (ESQUEMAS DE MAYOR + BALANZA)
+   VIEW 2: CONTABILIDAD UNIFICADA (CUENTAS T + LIBRO DIARIO)
    ========================================================= */
-function renderCuentasT() {
+function renderContabilidad() {
+  const pendingCount = appState.transactions.filter((t) => (t.reviewStatus || 'pending') !== 'reviewed').length;
+  els.main.innerHTML = `
+    <div class="segmented">
+      <button class="seg-btn ${ui.contaSubTab === 'cuentas-t' ? 'active' : ''}" data-contasub="cuentas-t" type="button">⚖️ Cuentas T</button>
+      <button class="seg-btn ${ui.contaSubTab === 'diario' ? 'active' : ''}" data-contasub="diario" type="button">📒 Libro Diario${pendingCount > 0 ? ` (${pendingCount})` : ''}</button>
+    </div>
+    <div id="conta-sub-container" style="display:flex; flex-direction:column; gap:14px;"></div>
+  `;
+
+  els.main.querySelectorAll('[data-contasub]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      ui.contaSubTab = btn.dataset.contasub;
+      renderContabilidad();
+    });
+  });
+
+  const container = document.getElementById('conta-sub-container');
+  if (ui.contaSubTab === 'cuentas-t') renderCuentasT(container);
+  else renderMovimientos(container);
+}
+
+function renderCuentasT(targetEl = els.main) {
   const months = getAvailableMonths();
   const { tAccounts, totals } = buildTAccounts(appState.transactions, appState.accounts, ui.tMonthFilter);
 
   const filtered = tAccounts.filter((item) => {
     const hasActivity = item.debits.length > 0 || item.credits.length > 0;
-    if (!ui.tShowEmpty && !hasActivity) return false;
+    const isZero = Math.abs(item.balanceSigned) < 0.01;
+    if (ui.tActivityFilter === 'active' && !hasActivity) return false;
+    if (ui.tActivityFilter === 'settled' && (!hasActivity || !isZero)) return false;
     if (ui.tFilterType !== 'all' && item.account.type !== ui.tFilterType) return false;
     return true;
   });
 
-  els.main.innerHTML = `
+  targetEl.innerHTML = `
     <div class="balance-banner ${totals.isBalanced ? 'balanced' : ''}">
       <div>
         <div class="balance-banner-title">
           ${totals.isBalanced ? '✅ Partida doble cuadrada' : '⚠️ Revisar cuadre'}
         </div>
         <div style="color: var(--text-secondary); margin-top: 2px;">
-          ${tAccounts.filter((t) => t.debits.length > 0 || t.credits.length > 0).length} cuentas activas
+          ${tAccounts.filter((t) => t.debits.length > 0 || t.credits.length > 0).length} de ${tAccounts.length} cuentas con movimientos
         </div>
       </div>
       <div class="balance-banner-nums num">
@@ -533,25 +709,31 @@ function renderCuentasT() {
 
     <div class="search-bar">
       <select id="t-month-select" class="select" aria-label="Filtrar por mes">
-        <option value="all" ${ui.tMonthFilter === 'all' ? 'selected' : ''}>Todo el historial</option>
+        <option value="all" ${ui.tMonthFilter === 'all' ? 'selected' : ''}>Todo el periodo</option>
         ${months.map((m) => `<option value="${m}" ${ui.tMonthFilter === m ? 'selected' : ''}>${formatMonthLabel(m)}</option>`).join('')}
       </select>
-      ${ui.tViewMode === 'cards' ? `
-        <button id="t-toggle-empty" class="btn btn-secondary btn-sm" type="button" style="white-space:nowrap;">
-          ${ui.tShowEmpty ? 'Ocultar vacías' : 'Ver vacías'}
-        </button>
-      ` : ''}
+      <button id="btn-new-account-t" class="btn btn-primary btn-sm" type="button" style="white-space:nowrap;">+ Cuenta</button>
     </div>
 
     ${ui.tViewMode === 'cards' ? `
       <div class="filter-scroll">
         ${[
           ['all', 'Todas'],
-          ['activo', 'Activo'],
-          ['pasivo', 'Pasivo'],
-          ['capital', 'Capital'],
-          ['ingresos', 'Ingresos'],
-          ['gastos', 'Gastos'],
+          ['active', 'Con movimientos'],
+          ['settled', 'Saldadas ($0.00)'],
+        ].map(([k, lbl]) => `
+          <button class="pill ${ui.tActivityFilter === k ? 'active' : ''}" data-tact="${k}" type="button">${lbl}</button>
+        `).join('')}
+      </div>
+
+      <div class="filter-scroll">
+        ${[
+          ['all', 'Todos los tipos'],
+          ['activo', '1xx Activo'],
+          ['pasivo', '2xx Pasivo'],
+          ['capital', '3xx Capital'],
+          ['ingresos', '4xx Ingresos'],
+          ['gastos', '5xx Gastos'],
         ].map(([key, label]) => `
           <button class="pill ${ui.tFilterType === key ? 'active' : ''}" data-ttype="${key}" type="button">${label}</button>
         `).join('')}
@@ -560,11 +742,11 @@ function renderCuentasT() {
       ${filtered.length === 0 ? `
         <div class="empty-state">
           <div class="empty-icon">⚖️</div>
-          <h3 class="empty-title">Aún no hay Cuentas T con movimientos</h3>
-          <p class="empty-desc">Cada gasto, ingreso o transferencia que captures llenará aquí su Cargo (Debe) y su Abono (Haber) automáticamente.</p>
+          <h3 class="empty-title">Sin cuentas en este filtro</h3>
+          <p class="empty-desc">Cambia el filtro a "Todas" para ver tu catálogo completo o registra un movimiento nuevo.</p>
           <div class="btn-row">
-            <button id="t-add-first" class="btn btn-primary btn-sm" style="flex:1" type="button">+ Registrar movimiento</button>
-            <button id="t-load-demo" class="btn btn-secondary btn-sm" style="flex:1" type="button">Probar con ejemplo</button>
+            <button id="t-show-all" class="btn btn-secondary btn-sm" style="flex:1" type="button">Ver catálogo completo</button>
+            <button id="t-add-first" class="btn btn-primary btn-sm" style="flex:1" type="button">+ Movimiento</button>
           </div>
         </div>
       ` : `
@@ -575,55 +757,96 @@ function renderCuentasT() {
     ` : renderBalanzaHTML(tAccounts, totals)}
   `;
 
-  els.main.querySelectorAll('[data-tview]').forEach((btn) => {
+  targetEl.querySelectorAll('[data-tview]').forEach((btn) => {
     btn.addEventListener('click', () => {
       ui.tViewMode = btn.dataset.tview;
-      renderCuentasT();
+      renderCuentasT(targetEl);
     });
   });
 
   document.getElementById('t-month-select')?.addEventListener('change', (e) => {
     ui.tMonthFilter = e.target.value;
-    renderCuentasT();
+    renderCuentasT(targetEl);
   });
 
-  document.getElementById('t-toggle-empty')?.addEventListener('click', () => {
-    ui.tShowEmpty = !ui.tShowEmpty;
-    renderCuentasT();
+  document.getElementById('btn-new-account-t')?.addEventListener('click', () => openAccountEditorModal(null));
+  document.getElementById('t-show-all')?.addEventListener('click', () => {
+    ui.tActivityFilter = 'all';
+    ui.tFilterType = 'all';
+    renderCuentasT(targetEl);
   });
 
-  els.main.querySelectorAll('[data-ttype]').forEach((btn) => {
+  targetEl.querySelectorAll('[data-tact]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      ui.tActivityFilter = btn.dataset.tact;
+      renderCuentasT(targetEl);
+    });
+  });
+
+  targetEl.querySelectorAll('[data-ttype]').forEach((btn) => {
     btn.addEventListener('click', () => {
       ui.tFilterType = btn.dataset.ttype;
-      renderCuentasT();
+      renderCuentasT(targetEl);
     });
   });
 
   document.getElementById('t-add-first')?.addEventListener('click', () => openTransactionModal());
-  document.getElementById('t-load-demo')?.addEventListener('click', loadDemoData);
 
-  // Clicking an entry inside any T-account opens that transaction
-  els.main.querySelectorAll('[data-t-tx]').forEach((btn) => {
+  targetEl.querySelectorAll('[data-t-tx]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const tx = appState.transactions.find((t) => t.id === btn.dataset.tTx);
       if (tx) openTransactionModal(tx);
     });
   });
+
+  targetEl.querySelectorAll('[data-edit-acc]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const acc = getAccount(btn.dataset.editAcc);
+      if (acc) openAccountEditorModal(acc);
+    });
+  });
+
+  targetEl.querySelectorAll('[data-del-acc-t]').forEach((btn) => {
+    btn.addEventListener('click', () => handleDeleteAccountWithIntegrity(btn.dataset.delAccT));
+  });
+
+  targetEl.querySelectorAll('[data-notify-sa]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const item = tAccounts.find((t) => t.account.id === btn.dataset.notifySa);
+      if (!item) return;
+      openAlertModal(null, {
+        targetType: 'saldo_acreedor',
+        accountId: item.account.id,
+        amount: item.saldoAcreedor,
+        title: `Liquidar Saldo Acreedor: ${item.account.name}`,
+      });
+    });
+  });
 }
 
 function renderSingleTAccountHTML(item) {
-  const { account, typeMeta, debits, credits, totalDebit, totalCredit, saldoDeudor, saldoAcreedor, isSettled } = item;
+  const { account, typeMeta, debits, credits, totalDebit, totalCredit, saldoDeudor, saldoAcreedor, isSettled, pendingItems } = item;
+  const natureLabel = typeMeta.nature === 'deudora' ? 'Deudora' : 'Acreedora';
 
   return `
     <article class="t-card">
       <div class="t-header">
         <div class="t-name-wrap">
+          <span class="code-pill">${escapeHTML(account.code || '—')}</span>
           <span>${account.icon}</span>
           <span class="t-name">${escapeHTML(account.name)}</span>
         </div>
-        <span class="type-badge" style="color:${typeMeta.color}; background:${typeMeta.badgeBg};">
-          ${typeMeta.label}
-        </span>
+        <div style="display:flex; align-items:center; gap:4px;">
+          <button class="mini-icon-btn" data-edit-acc="${account.id}" type="button" title="Editar cuenta" style="width:26px; height:26px; font-size:12px;">✎</button>
+          <button class="mini-icon-btn danger" data-del-acc-t="${account.id}" type="button" title="Eliminar cuenta" style="width:26px; height:26px; font-size:12px;">🗑</button>
+        </div>
+      </div>
+
+      <div style="display:flex; justify-content:space-between; align-items:center; padding:5px 2px 2px; font-size:11px;">
+        <span class="type-badge" style="color:${typeMeta.color}; background:${typeMeta.badgeBg};">${typeMeta.label} · ${natureLabel}</span>
+        ${account.type === 'pasivo' && saldoAcreedor > 0 ? `
+          <button class="link-btn" data-notify-sa="${account.id}" type="button" style="font-size:11.5px; padding:1px 4px;">🔔 Notificar SA</button>
+        ` : ''}
       </div>
 
       <div class="t-columns-head">
@@ -673,6 +896,18 @@ function renderSingleTAccountHTML(item) {
           </div>
         </div>
       ` : ''}
+
+      ${account.type === 'pasivo' && pendingItems && pendingItems.length > 0 ? `
+        <div class="pending-liab-box">
+          <div class="pending-liab-title">Partidas pendientes por liquidar (${pendingItems.length})</div>
+          ${pendingItems.map((pi) => `
+            <div class="pending-liab-item">
+              <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">• ${escapeHTML(pi.concept)} (${formatDateShort(pi.date)})</span>
+              <strong class="num text-amber">${formatCurrency(pi.pendingAmount)}</strong>
+            </div>
+          `).join('')}
+        </div>
+      ` : ''}
     </article>
   `;
 }
@@ -704,7 +939,7 @@ function renderBalanzaHTML(tAccounts, totals) {
         <tbody>
           ${active.map((t) => `
             <tr>
-              <td>${t.account.icon} ${escapeHTML(t.account.name)}</td>
+              <td>[${escapeHTML(t.account.code || '')}] ${t.account.icon} ${escapeHTML(t.account.name)}</td>
               <td>${formatCurrency(t.totalDebit)}</td>
               <td>${formatCurrency(t.totalCredit)}</td>
               <td class="${t.saldoDeudor > 0 ? 'text-accent' : 'text-muted'}">${t.saldoDeudor > 0 ? formatCurrency(t.saldoDeudor) : '—'}</td>
@@ -727,31 +962,39 @@ function renderBalanzaHTML(tAccounts, totals) {
 }
 
 /* =========================================================
-   VIEW 3: MOVIMIENTOS (LIBRO DIARIO)
+   VIEW 3: LIBRO DIARIO (CU-15, CU-16, CU-17, CU-18)
    ========================================================= */
-function renderMovimientos() {
+function renderMovimientos(targetEl = els.main) {
   const months = getAvailableMonths();
   const q = ui.movSearch.trim().toLowerCase();
 
   const filtered = [...appState.transactions]
     .filter((tx) => {
+      if (ui.movOnlyPending && (tx.reviewStatus || 'pending') === 'reviewed') return false;
       if (ui.movKindFilter !== 'all' && tx.kind !== ui.movKindFilter) return false;
       if (ui.movMonthFilter !== 'all' && !(tx.date || '').startsWith(ui.movMonthFilter)) return false;
       if (q) {
-        const dName = getAccount(tx.debitAccountId)?.name?.toLowerCase() || '';
-        const cName = getAccount(tx.creditAccountId)?.name?.toLowerCase() || '';
+        const lineNames = getTransactionLines(tx)
+          .map((l) => getAccount(l.accountId)?.name?.toLowerCase() || '')
+          .join(' ');
         const match =
           (tx.concept || '').toLowerCase().includes(q) ||
           (tx.notes || '').toLowerCase().includes(q) ||
-          dName.includes(q) ||
-          cName.includes(q);
+          lineNames.includes(q);
         if (!match) return false;
       }
       return true;
     })
     .sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.createdAt || 0) - (a.createdAt || 0));
 
-  els.main.innerHTML = `
+  const pendingTotal = appState.transactions.filter((t) => (t.reviewStatus || 'pending') !== 'reviewed').length;
+
+  targetEl.innerHTML = `
+    <div class="btn-row" style="margin-top:0;">
+      <button id="btn-diario-ofx" class="btn btn-secondary btn-sm" style="flex:1" type="button">🏦 OFX Pend. (${pendingTotal})</button>
+      <button id="btn-diario-csv" class="btn btn-secondary btn-sm" style="flex:1" type="button">📄 Exportar CSV</button>
+    </div>
+
     <div class="search-bar">
       <input id="mov-search" class="input" type="search" placeholder="Buscar concepto o cuenta..." value="${escapeHTML(ui.movSearch)}" />
       <select id="mov-month" class="select" style="width:auto; max-width: 45%;" aria-label="Mes">
@@ -761,12 +1004,16 @@ function renderMovimientos() {
     </div>
 
     <div class="filter-scroll">
+      <button class="pill ${ui.movOnlyPending ? 'active' : ''}" id="btn-only-pending" type="button">
+        ${ui.movOnlyPending ? '✓ Solo Por Revisar' : `Solo Por Revisar (${pendingTotal})`}
+      </button>
       ${[
         ['all', 'Todos'],
         ['gasto', 'Gastos'],
         ['ingreso', 'Ingresos'],
         ['transferencia', 'Transferencias'],
         ['pago_deuda', 'Pagos deuda'],
+        ['poliza', 'Pólizas'],
         ['saldo_inicial', 'Iniciales'],
       ].map(([key, label]) => `
         <button class="pill ${ui.movKindFilter === key ? 'active' : ''}" data-mkind="${key}" type="button">${label}</button>
@@ -776,8 +1023,8 @@ function renderMovimientos() {
     ${filtered.length === 0 ? `
       <div class="empty-state">
         <div class="empty-icon">🧾</div>
-        <h3 class="empty-title">Sin movimientos encontrados</h3>
-        <p class="empty-desc">Toca el botón azul + para registrar un gasto, ingreso, transferencia o pago de tarjeta.</p>
+        <h3 class="empty-title">Sin asientos encontrados</h3>
+        <p class="empty-desc">Cambia los filtros o captura un asiento nuevo desde la pestaña Capturar o el botón +.</p>
       </div>
     ` : `
       <div class="list-stack">
@@ -786,10 +1033,17 @@ function renderMovimientos() {
     `}
   `;
 
+  document.getElementById('btn-diario-ofx')?.addEventListener('click', handleExportOFX);
+  document.getElementById('btn-diario-csv')?.addEventListener('click', handleExportCSV);
+
+  document.getElementById('btn-only-pending')?.addEventListener('click', () => {
+    ui.movOnlyPending = !ui.movOnlyPending;
+    renderMovimientos(targetEl);
+  });
+
   document.getElementById('mov-search')?.addEventListener('input', (e) => {
     ui.movSearch = e.target.value;
-    renderMovimientos();
-    // Restore focus nicely
+    renderMovimientos(targetEl);
     const inp = document.getElementById('mov-search');
     if (inp) {
       inp.focus();
@@ -799,13 +1053,13 @@ function renderMovimientos() {
 
   document.getElementById('mov-month')?.addEventListener('change', (e) => {
     ui.movMonthFilter = e.target.value;
-    renderMovimientos();
+    renderMovimientos(targetEl);
   });
 
-  els.main.querySelectorAll('[data-mkind]').forEach((btn) => {
+  targetEl.querySelectorAll('[data-mkind]').forEach((btn) => {
     btn.addEventListener('click', () => {
       ui.movKindFilter = btn.dataset.mkind;
-      renderMovimientos();
+      renderMovimientos(targetEl);
     });
   });
 
@@ -813,9 +1067,17 @@ function renderMovimientos() {
 }
 
 function renderTxRowHTML(tx) {
-  const kindMeta = TRANSACTION_KINDS[tx.kind] || TRANSACTION_KINDS.gasto;
-  const debitAcc = getAccount(tx.debitAccountId);
-  const creditAcc = getAccount(tx.creditAccountId);
+  const kindMeta = TRANSACTION_KINDS[tx.kind] || TRANSACTION_KINDS.poliza;
+  const lines = getTransactionLines(tx);
+  const debits = lines.filter((l) => l.side === 'debit');
+  const credits = lines.filter((l) => l.side === 'credit');
+  const firstDebitAcc = getAccount(debits[0]?.accountId || tx.debitAccountId);
+  const totalAmt = getTransactionTotalAmount(tx);
+  const isReviewed = (tx.reviewStatus || 'pending') === 'reviewed';
+  const liabCredits = getLiabilityCreditsInTx(tx, appState.accounts);
+
+  const debitTxt = debits.map((l) => getAccount(l.accountId)?.name || '?').join(' + ');
+  const creditTxt = credits.map((l) => getAccount(l.accountId)?.name || '?').join(' + ');
 
   const amountPrefix = tx.kind === 'gasto' ? '-' : tx.kind === 'ingreso' ? '+' : '';
   const amountColorClass =
@@ -824,21 +1086,25 @@ function renderTxRowHTML(tx) {
   return `
     <div class="tx-row" data-tx-id="${tx.id}" role="button" tabindex="0">
       <div class="tx-icon" style="background: ${kindMeta.color}20; color: ${kindMeta.color};">
-        ${debitAcc?.icon || kindMeta.icon}
+        ${lines.length > 2 ? '🧩' : (firstDebitAcc?.icon || kindMeta.icon)}
       </div>
       <div class="tx-main">
         <div class="tx-title">${escapeHTML(tx.concept || kindMeta.label)}</div>
-        <div class="tx-meta">
-          <span>${kindMeta.shortLabel}</span>
-          <span>·</span>
-          <span>${escapeHTML(creditAcc?.name || 'Cuenta')}</span>
-        </div>
         <div class="tx-asiento">
-          Debe: ${escapeHTML(debitAcc?.name || '?')} · Haber: ${escapeHTML(creditAcc?.name || '?')}
+          Debe: ${escapeHTML(debitTxt || '?')} · Haber: ${escapeHTML(creditTxt || '?')}
+        </div>
+        <div class="tx-actions-inline">
+          <button class="review-pill ${isReviewed ? 'reviewed' : 'pending'}" data-toggle-review="${tx.id}" type="button">
+            ${isReviewed ? '✓ Revisado' : '⏳ Por revisar'}
+          </button>
+          ${lines.length > 2 ? `<span class="tag">${lines.length} cuentas</span>` : ''}
+          ${liabCredits.length > 0 ? `
+            <button class="review-pill" style="background:var(--accent-soft); color:var(--accent);" data-tx-alert="${tx.id}" type="button">🔔 Alerta</button>
+          ` : ''}
         </div>
       </div>
       <div class="tx-right">
-        <div class="tx-amount num ${amountColorClass}">${amountPrefix}${formatCurrency(tx.amount)}</div>
+        <div class="tx-amount num ${amountColorClass}">${amountPrefix}${formatCurrency(totalAmt)}</div>
         <div class="tx-date">${formatDateShort(tx.date)}</div>
       </div>
     </div>
@@ -846,6 +1112,34 @@ function renderTxRowHTML(tx) {
 }
 
 function bindTxRowEvents() {
+  els.main.querySelectorAll('[data-toggle-review]').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const tx = appState.transactions.find((t) => t.id === btn.dataset.toggleReview);
+      if (!tx) return;
+      tx.reviewStatus = (tx.reviewStatus || 'pending') === 'reviewed' ? 'pending' : 'reviewed';
+      persistAndRender(tx.reviewStatus === 'reviewed' ? 'Marcado como Revisado' : 'Marcado como Por revisar');
+    });
+  });
+
+  els.main.querySelectorAll('[data-tx-alert]').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const tx = appState.transactions.find((t) => t.id === btn.dataset.txAlert);
+      if (!tx) return;
+      const liabCredits = getLiabilityCreditsInTx(tx, appState.accounts);
+      const first = liabCredits[0];
+      if (!first) return;
+      openAlertModal(null, {
+        targetType: 'operacion',
+        accountId: first.accountId,
+        txId: tx.id,
+        amount: first.amount,
+        title: `Pagar ${first.account.name}: ${tx.concept}`,
+      });
+    });
+  });
+
   els.main.querySelectorAll('[data-tx-id]').forEach((row) => {
     row.addEventListener('click', () => {
       const tx = appState.transactions.find((t) => t.id === row.dataset.txId);
@@ -933,13 +1227,13 @@ function renderDeltaBadge(pct, diff, lowerIsBetter = false) {
   return `<span class="delta-badge ${cls}">${arrow} ${Math.abs(pct)}% vs sem. ant.</span>`;
 }
 
-function renderReporte() {
+function renderReporte(targetEl = els.main) {
   const report = computeWeeklyReport(appState.transactions, appState.accounts, ui.reportWeekStart);
   const rangeLabel = formatWeekRangeLabel(report.weekStartISO, report.weekEndISO);
   const statusBadge = getWeekStatusBadge(report.weekStartISO);
   const isCurrentWeek = report.isCurrentWeek;
 
-  els.main.innerHTML = `
+  targetEl.innerHTML = `
     <div class="week-nav">
       <button id="week-prev" class="week-nav-btn" type="button" aria-label="Semana anterior">‹</button>
       <div class="week-nav-center">
@@ -1153,17 +1447,17 @@ function renderReporte() {
 
   document.getElementById('week-prev')?.addEventListener('click', () => {
     ui.reportWeekStart = addDaysISO(ui.reportWeekStart, -7);
-    renderReporte();
+    renderReporte(targetEl);
   });
 
   document.getElementById('week-next')?.addEventListener('click', () => {
     ui.reportWeekStart = addDaysISO(ui.reportWeekStart, 7);
-    renderReporte();
+    renderReporte(targetEl);
   });
 
   document.getElementById('week-today')?.addEventListener('click', () => {
     ui.reportWeekStart = getWeekStartISO();
-    renderReporte();
+    renderReporte(targetEl);
   });
 
   document.getElementById('btn-report-add')?.addEventListener('click', () => openTransactionModal());
@@ -2374,14 +2668,24 @@ function bindTaskRowEvents() {
 }
 
 /* =========================================================
-   MODAL: NUEVO / EDITAR MOVIMIENTO (CON PREVIEW CUENTAS T)
+   MODAL: NUEVO / EDITAR ASIENTO (SIMPLE + MULTI-CUENTA + PRESUPUESTO)
    ========================================================= */
 function openTransactionModal(existingTx = null, defaultKind = 'gasto') {
   const isEdit = Boolean(existingTx);
+  const existingLines = existingTx ? getTransactionLines(existingTx) : [];
+  let isMulti = existingLines.length > 2;
   let selectedKind = existingTx?.kind || defaultKind;
+  let multiLines = isMulti
+    ? existingLines.map((l) => ({ accountId: l.accountId, side: l.side, amount: String(l.amount) }))
+    : [
+        { accountId: existingTx?.debitAccountId || appState.accounts[0]?.id || '', side: 'debit', amount: existingTx ? String(existingTx.amount) : '' },
+        { accountId: existingTx?.creditAccountId || appState.accounts[1]?.id || '', side: 'credit', amount: existingTx ? String(existingTx.amount) : '' },
+      ];
 
   const renderModalContent = (preserveValues = null) => {
-    const accounts = appState.accounts;
+    const accounts = [...appState.accounts].sort((a, b) =>
+      String(a.code || '999').localeCompare(String(b.code || '999'), undefined, { numeric: true })
+    );
     const activos = accounts.filter((a) => a.type === 'activo');
     const pasivos = accounts.filter((a) => a.type === 'pasivo');
     const ingresos = accounts.filter((a) => a.type === 'ingresos');
@@ -2413,20 +2717,25 @@ function openTransactionModal(existingTx = null, defaultKind = 'gasto') {
       primaryLabel = 'Cuenta (Activo o Deuda inicial)';
       primaryOptions = activosYPasivos;
       showSecondary = false;
+    } else if (selectedKind === 'poliza') {
+      primaryLabel = 'Cargo (Debe)';
+      secondaryLabel = 'Abono (Haber)';
+      primaryOptions = accounts;
+      secondaryOptions = accounts;
     }
 
-    const currentAmount = preserveValues?.amount ?? (existingTx ? String(existingTx.amount) : '');
+    const currentAmount = preserveValues?.amount ?? (existingTx ? String(getTransactionTotalAmount(existingTx)) : '');
     const currentConcept = preserveValues?.concept ?? (existingTx?.concept || '');
     const currentDate = preserveValues?.date ?? (existingTx?.date || getTodayISO());
     const currentNotes = preserveValues?.notes ?? (existingTx?.notes || '');
 
-    const defaultPrimary = existingTx && existingTx.kind === selectedKind
-      ? existingTx.primaryAccountId
-      : primaryOptions[0]?.id || '';
+    const defaultPrimary = preserveValues?.primaryAccountId
+      || (existingTx && existingTx.kind === selectedKind ? (existingTx.primaryAccountId || existingTx.debitAccountId) : null)
+      || primaryOptions[0]?.id || '';
 
-    let defaultSecondary = existingTx && existingTx.kind === selectedKind
-      ? existingTx.secondaryAccountId
-      : secondaryOptions[0]?.id || '';
+    let defaultSecondary = preserveValues?.secondaryAccountId
+      || (existingTx && existingTx.kind === selectedKind ? (existingTx.secondaryAccountId || existingTx.creditAccountId) : null)
+      || secondaryOptions[0]?.id || '';
 
     if (selectedKind === 'transferencia' && defaultSecondary === defaultPrimary && secondaryOptions.length > 1) {
       defaultSecondary = secondaryOptions[1].id;
@@ -2435,153 +2744,282 @@ function openTransactionModal(existingTx = null, defaultKind = 'gasto') {
     els.modalSheet.innerHTML = `
       <div class="sheet-handle"></div>
       <div class="sheet-header">
-        <h2 class="sheet-title">${isEdit ? 'Editar movimiento' : 'Nuevo movimiento'}</h2>
-        <button class="sheet-close" id="close-modal" type="button" aria-label="Cerrar">✕</button>
+        <h2 class="sheet-title">${isEdit ? 'Editar asiento' : 'Nuevo asiento'}</h2>
+        <div style="display:flex; align-items:center; gap:6px;">
+          <button id="btn-modal-multi" class="pill ${isMulti ? 'active' : ''}" type="button" style="padding:4px 10px; font-size:11.5px;">
+            ${isMulti ? '✓ Multi' : '🧩 Multi'}
+          </button>
+          <button class="sheet-close" id="close-modal" type="button" aria-label="Cerrar">✕</button>
+        </div>
       </div>
 
-      <div class="segmented" style="margin-bottom: 14px;">
-        ${Object.entries(TRANSACTION_KINDS).map(([k, meta]) => `
-          <button class="seg-btn ${selectedKind === k ? 'active' : ''}" data-txkind="${k}" type="button">${meta.shortLabel}</button>
-        `).join('')}
-      </div>
+      ${!isMulti ? `
+        <div class="filter-scroll" style="margin-bottom: 12px;">
+          ${Object.entries(TRANSACTION_KINDS).map(([k, meta]) => `
+            <button class="pill ${selectedKind === k ? 'active' : ''}" data-txkind="${k}" type="button">${meta.shortLabel}</button>
+          `).join('')}
+        </div>
+      ` : ''}
 
       <form id="tx-form">
-        <div class="form-group">
-          <label class="form-label" for="tx-amount">Monto ($ MXN)</label>
-          <input id="tx-amount" class="input amount-input num" type="number" inputmode="decimal" step="0.01" min="0.01" placeholder="0.00" required value="${escapeHTML(currentAmount)}" />
-        </div>
-
         <div class="form-group">
           <label class="form-label" for="tx-concept">Concepto</label>
           <input id="tx-concept" class="input" type="text" placeholder="Ej. Comida, Beca, Pago tarjeta..." required value="${escapeHTML(currentConcept)}" />
         </div>
 
-        <div class="${showSecondary ? 'form-row' : ''}">
-          <div class="form-group">
-            <label class="form-label" for="tx-primary">${primaryLabel}</label>
-            <select id="tx-primary" class="select">
-              ${primaryOptions.map((a) => `<option value="${a.id}" ${a.id === defaultPrimary ? 'selected' : ''}>${a.icon} ${escapeHTML(a.name)}</option>`).join('')}
-            </select>
-          </div>
-          ${showSecondary ? `
+        ${!isMulti ? `
+          <div class="form-row">
             <div class="form-group">
-              <label class="form-label" for="tx-secondary">${secondaryLabel}</label>
-              <select id="tx-secondary" class="select">
-                ${secondaryOptions.map((a) => `<option value="${a.id}" ${a.id === defaultSecondary ? 'selected' : ''}>${a.icon} ${escapeHTML(a.name)}</option>`).join('')}
+              <label class="form-label" for="tx-amount">Monto ($ MXN)</label>
+              <input id="tx-amount" class="input num" type="number" inputmode="decimal" step="0.01" min="0.01" placeholder="0.00" required value="${escapeHTML(currentAmount)}" />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="tx-date">Fecha</label>
+              <input id="tx-date" class="input" type="date" required value="${escapeHTML(currentDate)}" />
+            </div>
+          </div>
+
+          <div class="${showSecondary ? 'form-row' : ''}">
+            <div class="form-group">
+              <label class="form-label" for="tx-primary">${primaryLabel}</label>
+              <select id="tx-primary" class="select">
+                ${primaryOptions.map((a) => `<option value="${a.id}" ${a.id === defaultPrimary ? 'selected' : ''}>${a.icon} [${escapeHTML(a.code || '')}] ${escapeHTML(a.name)}</option>`).join('')}
               </select>
             </div>
-          ` : ''}
-        </div>
+            ${showSecondary ? `
+              <div class="form-group">
+                <label class="form-label" for="tx-secondary">${secondaryLabel}</label>
+                <select id="tx-secondary" class="select">
+                  ${secondaryOptions.map((a) => `<option value="${a.id}" ${a.id === defaultSecondary ? 'selected' : ''}>${a.icon} [${escapeHTML(a.code || '')}] ${escapeHTML(a.name)}</option>`).join('')}
+                </select>
+              </div>
+            ` : ''}
+          </div>
 
-        <div class="form-group">
-          <label class="form-label" for="tx-date">Fecha</label>
-          <input id="tx-date" class="input" type="date" required value="${escapeHTML(currentDate)}" />
-        </div>
-
-        <div class="asiento-preview">
-          <div class="asiento-preview-title">Asiento automático en Cuentas T</div>
-          <div class="asiento-grid">
-            <div class="asiento-side">
-              <small>Cargo (Debe)</small>
-              <strong id="prev-debit-name">—</strong>
-              <span id="prev-debit-amt" class="num text-accent">$0.00</span>
+          ${selectedKind === 'poliza' || selectedKind === 'transferencia' ? `
+            <div class="invert-row">
+              <button id="tx-invert-btn" class="link-btn" type="button" style="font-size:12px;">⇄ Invertir Cargo y Abono</button>
             </div>
-            <div class="asiento-side">
-              <small>Abono (Haber)</small>
-              <strong id="prev-credit-name">—</strong>
-              <span id="prev-credit-amt" class="num text-green">$0.00</span>
+          ` : ''}
+
+          <div id="tx-budget-box"></div>
+
+          <div class="asiento-preview">
+            <div class="asiento-preview-title">Asiento automático en Cuentas T</div>
+            <div class="asiento-grid">
+              <div class="asiento-side">
+                <small>Cargo (Debe)</small>
+                <strong id="prev-debit-name">—</strong>
+                <span id="prev-debit-amt" class="num text-accent">$0.00</span>
+              </div>
+              <div class="asiento-side">
+                <small>Abono (Haber)</small>
+                <strong id="prev-credit-name">—</strong>
+                <span id="prev-credit-amt" class="num text-green">$0.00</span>
+              </div>
             </div>
           </div>
-        </div>
+        ` : `
+          <div class="form-group">
+            <label class="form-label" for="tx-date">Fecha</label>
+            <input id="tx-date" class="input" type="date" required value="${escapeHTML(currentDate)}" />
+          </div>
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+            <span class="form-label">Líneas multi-cuenta (Debe = Haber)</span>
+            <button id="tx-add-mline" class="link-btn" type="button" style="font-size:12px;">+ Cuenta</button>
+          </div>
+          ${multiLines.map((l, idx) => `
+            <div class="multi-line-row">
+              <select class="select" data-m-acc="${idx}">
+                ${accounts.map((a) => `<option value="${a.id}" ${a.id === l.accountId ? 'selected' : ''}>${a.icon} [${escapeHTML(a.code || '')}] ${escapeHTML(a.name)}</option>`).join('')}
+              </select>
+              <select class="select" data-m-side="${idx}">
+                <option value="debit" ${l.side === 'debit' ? 'selected' : ''}>Cargo</option>
+                <option value="credit" ${l.side === 'credit' ? 'selected' : ''}>Abono</option>
+              </select>
+              <input class="input num" data-m-amt="${idx}" type="number" inputmode="decimal" step="0.01" min="0.01" placeholder="0.00" value="${escapeHTML(l.amount)}" />
+              <button class="mini-icon-btn danger" data-m-del="${idx}" type="button" ${multiLines.length <= 2 ? 'disabled style="opacity:0.35;"' : ''}>✕</button>
+            </div>
+          `).join('')}
+          <div id="tx-multi-bal" class="balance-banner" style="margin:8px 0 12px;"></div>
+        `}
 
         <div class="form-group">
           <label class="form-label" for="tx-notes">Notas (opcional)</label>
           <input id="tx-notes" class="input" type="text" placeholder="Detalle adicional..." value="${escapeHTML(currentNotes)}" />
         </div>
 
-        <button class="btn btn-primary" type="submit">${isEdit ? 'Guardar cambios' : 'Guardar movimiento'}</button>
+        <button class="btn btn-primary" type="submit">${isEdit ? 'Guardar cambios' : 'Guardar asiento'}</button>
         ${isEdit ? `
           <div class="btn-row">
-            <button id="tx-delete" class="btn btn-danger" type="button">Eliminar movimiento</button>
+            <button id="tx-delete" class="btn btn-danger" type="button">Eliminar asiento</button>
           </div>
         ` : ''}
       </form>
     `;
 
+    const draft = () => ({
+      amount: document.getElementById('tx-amount')?.value || '',
+      concept: document.getElementById('tx-concept')?.value || '',
+      date: document.getElementById('tx-date')?.value || getTodayISO(),
+      notes: document.getElementById('tx-notes')?.value || '',
+      primaryAccountId: document.getElementById('tx-primary')?.value || '',
+      secondaryAccountId: document.getElementById('tx-secondary')?.value || '',
+    });
+
     const updatePreview = () => {
-      const amount = Number(document.getElementById('tx-amount').value) || 0;
-      const primaryAccountId = document.getElementById('tx-primary')?.value || '';
-      const secondaryAccountId = document.getElementById('tx-secondary')?.value || '';
-      const { debitAccountId, creditAccountId } = resolveDoubleEntry({
-        kind: selectedKind,
-        primaryAccountId,
-        secondaryAccountId,
-        accounts: appState.accounts,
-      });
-      const debitAcc = getAccount(debitAccountId);
-      const creditAcc = getAccount(creditAccountId);
-      document.getElementById('prev-debit-name').textContent = debitAcc ? `${debitAcc.icon} ${debitAcc.name}` : '—';
-      document.getElementById('prev-credit-name').textContent = creditAcc ? `${creditAcc.icon} ${creditAcc.name}` : '—';
-      document.getElementById('prev-debit-amt').textContent = formatCurrency(amount);
-      document.getElementById('prev-credit-amt').textContent = formatCurrency(amount);
+      if (!isMulti) {
+        const amount = Number(document.getElementById('tx-amount').value) || 0;
+        const primaryAccountId = document.getElementById('tx-primary')?.value || '';
+        const secondaryAccountId = document.getElementById('tx-secondary')?.value || '';
+        const { debitAccountId, creditAccountId } = resolveDoubleEntry({
+          kind: selectedKind,
+          primaryAccountId,
+          secondaryAccountId,
+          accounts: appState.accounts,
+        });
+        const debitAcc = getAccount(debitAccountId);
+        const creditAcc = getAccount(creditAccountId);
+        document.getElementById('prev-debit-name').textContent = debitAcc ? `${debitAcc.icon} ${debitAcc.name}` : '—';
+        document.getElementById('prev-credit-name').textContent = creditAcc ? `${creditAcc.icon} ${creditAcc.name}` : '—';
+        document.getElementById('prev-debit-amt').textContent = formatCurrency(amount);
+        document.getElementById('prev-credit-amt').textContent = formatCurrency(amount);
+
+        const bgBox = document.getElementById('tx-budget-box');
+        if (bgBox) {
+          const monthISO = (document.getElementById('tx-date')?.value || getTodayISO()).slice(0, 7);
+          const txsWithoutSelf = isEdit ? appState.transactions.filter((t) => t.id !== existingTx.id) : appState.transactions;
+          const impact = debitAcc?.type === 'gastos'
+            ? getExpenseBudgetImpact(debitAcc.id, amount, txsWithoutSelf, appState.accounts, appState.budgets, monthISO)
+            : null;
+          bgBox.innerHTML = impact ? `
+            <div class="budget-indicator level-${impact.projectedLevel}">
+              <div style="display:flex; justify-content:space-between; font-weight:700;">
+                <span>🎯 Presupuesto ${escapeHTML(impact.account.name)}</span>
+                <span class="num">${impact.projectedPct}% (${impact.projectedRemaining >= 0 ? 'Disp. ' + formatCurrency(impact.projectedRemaining) : 'Excedido ' + formatCurrency(Math.abs(impact.projectedRemaining))})</span>
+              </div>
+            </div>
+          ` : '';
+        }
+      } else {
+        const sumD = round2(multiLines.filter((l) => l.side === 'debit').reduce((s, l) => s + (Number(l.amount) || 0), 0));
+        const sumC = round2(multiLines.filter((l) => l.side === 'credit').reduce((s, l) => s + (Number(l.amount) || 0), 0));
+        const diff = round2(sumD - sumC);
+        const ok = sumD > 0 && Math.abs(diff) < 0.01;
+        const bar = document.getElementById('tx-multi-bal');
+        if (bar) {
+          bar.className = `balance-banner ${ok ? 'balanced' : ''}`;
+          bar.innerHTML = `
+            <div class="balance-banner-title">${ok ? '✅ Cuadrado' : '⚖️ Dif. ' + formatCurrency(Math.abs(diff))}</div>
+            <div class="balance-banner-nums num">Debe: <strong>${formatCurrency(sumD)}</strong> · Haber: <strong>${formatCurrency(sumC)}</strong></div>
+          `;
+        }
+      }
     };
 
     document.getElementById('close-modal').addEventListener('click', closeModal);
-    document.getElementById('tx-amount').addEventListener('input', updatePreview);
+    document.getElementById('btn-modal-multi')?.addEventListener('click', () => {
+      const d = draft();
+      isMulti = !isMulti;
+      renderModalContent(d);
+    });
+    document.getElementById('tx-invert-btn')?.addEventListener('click', () => {
+      const d = draft();
+      renderModalContent({ ...d, primaryAccountId: d.secondaryAccountId, secondaryAccountId: d.primaryAccountId });
+    });
+
+    document.getElementById('tx-amount')?.addEventListener('input', updatePreview);
     document.getElementById('tx-primary')?.addEventListener('change', updatePreview);
     document.getElementById('tx-secondary')?.addEventListener('change', updatePreview);
+    document.getElementById('tx-date')?.addEventListener('change', updatePreview);
+
+    document.getElementById('tx-add-mline')?.addEventListener('click', () => {
+      const d = draft();
+      multiLines.push({ accountId: accounts[0]?.id || '', side: 'credit', amount: '' });
+      renderModalContent(d);
+    });
+    els.modalSheet.querySelectorAll('[data-m-acc]').forEach((s) => s.addEventListener('change', (e) => { multiLines[Number(s.dataset.mAcc)].accountId = e.target.value; }));
+    els.modalSheet.querySelectorAll('[data-m-side]').forEach((s) => s.addEventListener('change', (e) => { multiLines[Number(s.dataset.mSide)].side = e.target.value; updatePreview(); }));
+    els.modalSheet.querySelectorAll('[data-m-amt]').forEach((i) => i.addEventListener('input', (e) => { multiLines[Number(i.dataset.mAmt)].amount = e.target.value; updatePreview(); }));
+    els.modalSheet.querySelectorAll('[data-m-del]').forEach((b) => b.addEventListener('click', () => {
+      if (multiLines.length <= 2) return;
+      const d = draft();
+      multiLines.splice(Number(b.dataset.mDel), 1);
+      renderModalContent(d);
+    }));
 
     els.modalSheet.querySelectorAll('[data-txkind]').forEach((btn) => {
       btn.addEventListener('click', () => {
+        const d = draft();
         selectedKind = btn.dataset.txkind;
-        renderModalContent({
-          amount: document.getElementById('tx-amount')?.value || '',
-          concept: document.getElementById('tx-concept')?.value || '',
-          date: document.getElementById('tx-date')?.value || getTodayISO(),
-          notes: document.getElementById('tx-notes')?.value || '',
-        });
+        renderModalContent({ ...d, primaryAccountId: '', secondaryAccountId: '' });
       });
     });
 
     document.getElementById('tx-form').addEventListener('submit', (e) => {
       e.preventDefault();
-      const amount = Number(document.getElementById('tx-amount').value);
       const concept = document.getElementById('tx-concept').value.trim();
       const date = document.getElementById('tx-date').value || getTodayISO();
       const notes = document.getElementById('tx-notes').value.trim();
-      const primaryAccountId = document.getElementById('tx-primary').value;
-      const secondaryAccountId = document.getElementById('tx-secondary')?.value || '';
+      let payload;
 
-      if (!amount || amount <= 0) {
-        showToast('Ingresa un monto mayor a 0');
-        return;
+      if (!isMulti) {
+        const amount = round2(Number(document.getElementById('tx-amount').value) || 0);
+        const primaryAccountId = document.getElementById('tx-primary').value;
+        const secondaryAccountId = document.getElementById('tx-secondary')?.value || '';
+        if (amount <= 0) { showToast('Ingresa un monto mayor a 0'); return; }
+        if ((selectedKind === 'transferencia' || selectedKind === 'poliza') && primaryAccountId === secondaryAccountId) {
+          showToast('Elige cuentas diferentes');
+          return;
+        }
+        const { debitAccountId, creditAccountId } = resolveDoubleEntry({
+          kind: selectedKind,
+          primaryAccountId,
+          secondaryAccountId,
+          accounts: appState.accounts,
+        });
+        payload = {
+          id: existingTx?.id || `tx_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          kind: selectedKind,
+          date,
+          amount,
+          concept,
+          primaryAccountId,
+          secondaryAccountId: showSecondary ? secondaryAccountId : creditAccountId,
+          debitAccountId,
+          creditAccountId,
+          lines: [
+            { accountId: debitAccountId, side: 'debit', amount },
+            { accountId: creditAccountId, side: 'credit', amount },
+          ],
+          reviewStatus: existingTx?.reviewStatus || 'pending',
+          notes,
+          createdAt: existingTx?.createdAt || Date.now(),
+        };
+      } else {
+        const cleanLines = multiLines
+          .map((l) => ({ accountId: l.accountId, side: l.side, amount: round2(Number(l.amount) || 0) }))
+          .filter((l) => l.accountId && l.amount > 0);
+        const sumD = round2(cleanLines.filter((l) => l.side === 'debit').reduce((s, l) => s + l.amount, 0));
+        const sumC = round2(cleanLines.filter((l) => l.side === 'credit').reduce((s, l) => s + l.amount, 0));
+        if (cleanLines.length < 2 || sumD <= 0 || Math.abs(sumD - sumC) >= 0.01) {
+          showToast('Suma de Cargos y Abonos deben ser iguales');
+          return;
+        }
+        payload = {
+          id: existingTx?.id || `tx_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          kind: 'poliza',
+          date,
+          amount: sumD,
+          concept,
+          debitAccountId: cleanLines.find((l) => l.side === 'debit')?.accountId || '',
+          creditAccountId: cleanLines.find((l) => l.side === 'credit')?.accountId || '',
+          lines: cleanLines,
+          reviewStatus: existingTx?.reviewStatus || 'pending',
+          notes,
+          createdAt: existingTx?.createdAt || Date.now(),
+        };
       }
-
-      if (selectedKind === 'transferencia' && primaryAccountId === secondaryAccountId) {
-        showToast('Elige cuentas diferentes para transferir');
-        return;
-      }
-
-      const { debitAccountId, creditAccountId } = resolveDoubleEntry({
-        kind: selectedKind,
-        primaryAccountId,
-        secondaryAccountId,
-        accounts: appState.accounts,
-      });
-
-      const payload = {
-        id: existingTx?.id || `tx_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-        kind: selectedKind,
-        date,
-        amount,
-        concept,
-        primaryAccountId,
-        secondaryAccountId: showSecondary ? secondaryAccountId : creditAccountId,
-        debitAccountId,
-        creditAccountId,
-        notes,
-        createdAt: existingTx?.createdAt || Date.now(),
-      };
 
       if (isEdit) {
         const idx = appState.transactions.findIndex((t) => t.id === existingTx.id);
@@ -2591,14 +3029,47 @@ function openTransactionModal(existingTx = null, defaultKind = 'gasto') {
       }
 
       closeModal();
-      persistAndRender(isEdit ? 'Movimiento actualizado' : 'Movimiento guardado y Cuentas T actualizadas');
+      persistAndRender(isEdit ? 'Asiento actualizado' : 'Asiento registrado (Por revisar)');
+
+      if (!isEdit) {
+        const liabCredits = getLiabilityCreditsInTx(payload, appState.accounts);
+        if (liabCredits.length > 0) {
+          const first = liabCredits[0];
+          openModal();
+          els.modalSheet.innerHTML = `
+            <div class="sheet-handle"></div>
+            <div class="sheet-header">
+              <h2 class="sheet-title">🔔 Abono a Pasivo</h2>
+              <button class="sheet-close" id="close-modal" type="button">✕</button>
+            </div>
+            <p style="font-size:13.5px; color:var(--text-secondary); margin:0 0 14px;">
+              Abonaste <strong class="num">${formatCurrency(first.amount)}</strong> a <strong>${escapeHTML(first.account.name)}</strong>. ¿Programar recordatorio de pago?
+            </p>
+            <div class="btn-row">
+              <button id="skip-pa" class="btn btn-secondary" style="flex:1" type="button">Ahora no</button>
+              <button id="go-pa" class="btn btn-primary" style="flex:1" type="button">🔔 Programar</button>
+            </div>
+          `;
+          document.getElementById('close-modal').addEventListener('click', closeModal);
+          document.getElementById('skip-pa').addEventListener('click', closeModal);
+          document.getElementById('go-pa').addEventListener('click', () => {
+            openAlertModal(null, {
+              targetType: 'operacion',
+              accountId: first.accountId,
+              txId: payload.id,
+              amount: first.amount,
+              title: `Pagar ${first.account.name}: ${payload.concept}`,
+            });
+          });
+        }
+      }
     });
 
     document.getElementById('tx-delete')?.addEventListener('click', () => {
-      if (!confirm('¿Eliminar este movimiento? Se quitará también de tus Cuentas T.')) return;
+      if (!confirm('¿Eliminar este asiento? Se quitará también de tus Cuentas T.')) return;
       appState.transactions = appState.transactions.filter((t) => t.id !== existingTx.id);
       closeModal();
-      persistAndRender('Movimiento eliminado');
+      persistAndRender('Asiento eliminado');
     });
 
     updatePreview();
@@ -2606,9 +3077,269 @@ function openTransactionModal(existingTx = null, defaultKind = 'gasto') {
 
   openModal();
   renderModalContent();
+}
+
+/* =========================================================
+   CU-21 & CU-22: EDITAR / CREAR CUENTA + INTEGRIDAD AL ELIMINAR
+   ========================================================= */
+function openAccountEditorModal(existingAcc = null) {
+  const isEdit = Boolean(existingAcc);
+  const defaultType = existingAcc?.type || 'activo';
+  const defaultCode = existingAcc?.code || getNextAccountCode(appState.accounts, defaultType);
+
+  openModal();
+  els.modalSheet.innerHTML = `
+    <div class="sheet-handle"></div>
+    <div class="sheet-header">
+      <h2 class="sheet-title">${isEdit ? 'Editar cuenta contable' : 'Nueva cuenta contable'}</h2>
+      <button class="sheet-close" id="close-modal" type="button">✕</button>
+    </div>
+    <form id="acc-edit-form">
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label" for="ae-code">Código (1xx–5xx)</label>
+          <input id="ae-code" class="input num" type="text" required value="${escapeHTML(defaultCode)}" />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="ae-icon">Ícono / Emoji</label>
+          <input id="ae-icon" class="input" type="text" maxlength="4" value="${escapeHTML(existingAcc?.icon || '🏷️')}" />
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="ae-name">Nombre de la cuenta</label>
+        <input id="ae-name" class="input" type="text" required placeholder="Ej. Nu Débito, Renta, Clientes..." value="${escapeHTML(existingAcc?.name || '')}" />
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="ae-type">Tipo / Clasificación</label>
+        <select id="ae-type" class="select">
+          ${Object.entries(ACCOUNT_TYPES).map(([k, m]) => `<option value="${k}" ${k === defaultType ? 'selected' : ''}>${m.prefix}xx · ${m.label} (${m.nature})</option>`).join('')}
+        </select>
+      </div>
+      <button class="btn btn-primary" type="submit">${isEdit ? 'Guardar cambios' : 'Crear cuenta'}</button>
+    </form>
+  `;
+
+  document.getElementById('close-modal').addEventListener('click', closeModal);
   if (!isEdit) {
-    setTimeout(() => document.getElementById('tx-amount')?.focus(), 120);
+    document.getElementById('ae-type').addEventListener('change', (e) => {
+      document.getElementById('ae-code').value = getNextAccountCode(appState.accounts, e.target.value);
+    });
   }
+
+  document.getElementById('acc-edit-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const code = document.getElementById('ae-code').value.trim();
+    const name = document.getElementById('ae-name').value.trim();
+    const type = document.getElementById('ae-type').value;
+    const icon = document.getElementById('ae-icon').value.trim() || '🏷️';
+    if (!name) return;
+
+    if (isEdit) {
+      existingAcc.code = code || existingAcc.code;
+      existingAcc.name = name;
+      existingAcc.type = type;
+      existingAcc.icon = icon;
+    } else {
+      appState.accounts.push({
+        id: `acc_custom_${Date.now()}`,
+        code: code || getNextAccountCode(appState.accounts, type),
+        name,
+        type,
+        icon,
+        builtin: false,
+      });
+    }
+    closeModal();
+    persistAndRender(isEdit ? 'Cuenta actualizada' : `Cuenta "${name}" creada`);
+  });
+}
+
+function handleDeleteAccountWithIntegrity(accountId) {
+  const check = checkAccountDeletionIntegrity(accountId, appState);
+  if (!check.canDelete) {
+    alert(check.reason);
+    return;
+  }
+
+  const hasLinks = check.linkedPresets.length > 0 || check.linkedRecurring.length > 0;
+  if (!hasLinks) {
+    if (!confirm(`¿Eliminar la cuenta saldada "${check.account?.name || ''}"?`)) return;
+    appState.accounts = appState.accounts.filter((a) => a.id !== accountId);
+    appState.budgets = appState.budgets.filter((b) => b.accountId !== accountId);
+    persistAndRender('Cuenta eliminada');
+    return;
+  }
+
+  const otherAccounts = appState.accounts.filter((a) => a.id !== accountId);
+  openModal();
+  els.modalSheet.innerHTML = `
+    <div class="sheet-handle"></div>
+    <div class="sheet-header">
+      <h2 class="sheet-title">⚠️ Cuenta vinculada a plantillas</h2>
+      <button class="sheet-close" id="close-modal" type="button">✕</button>
+    </div>
+    <p style="font-size:13.5px; color:var(--text-secondary); margin:0 0 12px; line-height:1.45;">
+      La cuenta saldada <strong>${escapeHTML(check.account?.name || '')}</strong> está usada en
+      <strong>${check.linkedPresets.length} opción(es) predeterminada(s)</strong>${check.linkedRecurring.length > 0 ? ` y <strong>${check.linkedRecurring.length} regla(s) recurrente(s)</strong>` : ''}.
+      ¿Qué deseas hacer antes de borrarla?
+    </p>
+
+    <div class="form-group">
+      <label class="form-label" for="reassign-acc">Reasignarlas a otra cuenta existente:</label>
+      <select id="reassign-acc" class="select">
+        ${otherAccounts.map((a) => `<option value="${a.id}">${a.icon} [${escapeHTML(a.code || '')}] ${escapeHTML(a.name)}</option>`).join('')}
+      </select>
+    </div>
+
+    <div class="btn-row" style="flex-direction:column;">
+      <button id="btn-reassign-del" class="btn btn-primary" type="button">🔄 Reasignar y eliminar cuenta</button>
+      <button id="btn-cascade-del" class="btn btn-danger" type="button">🗑️ Eliminar también las opciones vinculadas</button>
+    </div>
+  `;
+
+  document.getElementById('close-modal').addEventListener('click', closeModal);
+  document.getElementById('btn-reassign-del').addEventListener('click', () => {
+    const newId = document.getElementById('reassign-acc').value;
+    appState.presets.forEach((p) => {
+      (p.lines || []).forEach((l) => { if (l.accountId === accountId) l.accountId = newId; });
+    });
+    appState.recurringRules.forEach((r) => {
+      if (r.debitAccountId === accountId) r.debitAccountId = newId;
+      if (r.creditAccountId === accountId) r.creditAccountId = newId;
+    });
+    appState.accounts = appState.accounts.filter((a) => a.id !== accountId);
+    appState.budgets = appState.budgets.filter((b) => b.accountId !== accountId);
+    closeModal();
+    persistAndRender('Opciones reasignadas y cuenta eliminada');
+  });
+
+  document.getElementById('btn-cascade-del').addEventListener('click', () => {
+    const linkedPIds = new Set(check.linkedPresets.map((p) => p.id));
+    const linkedRIds = new Set(check.linkedRecurring.map((r) => r.id));
+    appState.presets = appState.presets.filter((p) => !linkedPIds.has(p.id));
+    appState.recurringRules = appState.recurringRules.filter((r) => !linkedRIds.has(r.id));
+    appState.accounts = appState.accounts.filter((a) => a.id !== accountId);
+    appState.budgets = appState.budgets.filter((b) => b.accountId !== accountId);
+    closeModal();
+    persistAndRender('Cuenta y opciones vinculadas eliminadas');
+  });
+}
+
+/* =========================================================
+   CU-31: MODAL DE ALERTAS / NOTIFICACIONES DE PASIVO
+   ========================================================= */
+function openAlertModal(existing = null, prefill = null) {
+  const isEdit = Boolean(existing);
+  const src = existing || prefill || {};
+  const { tAccounts } = buildTAccounts(appState.transactions, appState.accounts, 'all');
+  const pasivos = tAccounts.filter((t) => t.account.type === 'pasivo');
+  const defaultDatetime = src.datetime || `${addDaysISO(getTodayISO(), 1)}T09:00`;
+
+  openModal();
+  els.modalSheet.innerHTML = `
+    <div class="sheet-handle"></div>
+    <div class="sheet-header">
+      <h2 class="sheet-title">${isEdit ? 'Editar alerta' : '🔔 Programar alerta de Pasivo'}</h2>
+      <button class="sheet-close" id="close-modal" type="button">✕</button>
+    </div>
+    <form id="alert-form">
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label" for="al-type">Tipo de aviso</label>
+          <select id="al-type" class="select">
+            <option value="operacion" ${(src.targetType || 'operacion') === 'operacion' ? 'selected' : ''}>Operación individual (Abono)</option>
+            <option value="saldo_acreedor" ${src.targetType === 'saldo_acreedor' ? 'selected' : ''}>Saldo Acreedor completo (SA)</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="al-acc">Cuenta de Pasivo</label>
+          <select id="al-acc" class="select">
+            ${pasivos.map((p) => `<option value="${p.account.id}" ${p.account.id === src.accountId ? 'selected' : ''}>${p.account.icon} ${escapeHTML(p.account.name)} (${formatCurrency(p.saldoAcreedor)})</option>`).join('')}
+          </select>
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="al-title">Título del recordatorio</label>
+        <input id="al-title" class="input" type="text" required placeholder="Ej. Pagar fecha límite TDC" value="${escapeHTML(src.title || '')}" />
+      </div>
+
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label" for="al-amount">Monto ($ MXN)</label>
+          <input id="al-amount" class="input num" type="number" inputmode="decimal" step="0.01" min="0" value="${src.amount || ''}" />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="al-dt">Fecha y hora exacta</label>
+          <input id="al-dt" class="input" type="datetime-local" required value="${escapeHTML(defaultDatetime)}" />
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="al-notes">Notas (opcional)</label>
+        <input id="al-notes" class="input" type="text" placeholder="CLABE, referencia, corte..." value="${escapeHTML(src.notes || '')}" />
+      </div>
+
+      <button class="btn btn-primary" type="submit">${isEdit ? 'Guardar alerta' : 'Programar alerta'}</button>
+      <div class="btn-row" style="margin-top:8px;">
+        <button id="al-export-ics" class="btn btn-secondary btn-sm" style="flex:1" type="button">📅 Guardar y abrir en Calendario iPhone</button>
+      </div>
+    </form>
+  `;
+
+  document.getElementById('close-modal').addEventListener('click', closeModal);
+  document.getElementById('al-type').addEventListener('change', (e) => {
+    if (e.target.value === 'saldo_acreedor') {
+      const accId = document.getElementById('al-acc').value;
+      const found = pasivos.find((p) => p.account.id === accId);
+      if (found) {
+        document.getElementById('al-amount').value = found.saldoAcreedor || '';
+        if (!document.getElementById('al-title').value) {
+          document.getElementById('al-title').value = `Pagar Saldo Acreedor: ${found.account.name}`;
+        }
+      }
+    }
+  });
+
+  const saveAlertPayload = () => {
+    const accId = document.getElementById('al-acc')?.value || '';
+    const acc = getAccount(accId);
+    const payload = {
+      id: existing?.id || `al_${Date.now()}`,
+      targetType: document.getElementById('al-type').value,
+      accountId: accId,
+      accountName: acc?.name || 'Pasivo',
+      txId: src.txId || null,
+      planId: existing?.planId || null,
+      title: document.getElementById('al-title').value.trim() || 'Recordatorio de Pasivo',
+      amount: round2(Number(document.getElementById('al-amount').value) || 0),
+      datetime: document.getElementById('al-dt').value,
+      leadDays: existing?.leadDays || 0,
+      notes: document.getElementById('al-notes').value.trim(),
+      dismissed: false,
+    };
+    if (isEdit) {
+      const idx = appState.alerts.findIndex((a) => a.id === existing.id);
+      if (idx >= 0) appState.alerts[idx] = payload;
+    } else {
+      appState.alerts.push(payload);
+    }
+    return payload;
+  };
+
+  document.getElementById('alert-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    saveAlertPayload();
+    closeModal();
+    persistAndRender(isEdit ? 'Alerta actualizada' : 'Alerta programada');
+  });
+
+  document.getElementById('al-export-ics').addEventListener('click', () => {
+    const p = saveAlertPayload();
+    generateAlertICS(p);
+    closeModal();
+    persistAndRender('Alerta guardada y archivo .ics descargado');
+  });
 }
 
 /* =========================================================
@@ -2734,10 +3465,14 @@ function renderSettingsContent() {
     </div>
 
     <div class="settings-group">
-      <div class="settings-group-title">Respaldo y actualizaciones</div>
+      <div class="settings-group-title">Portabilidad, respaldo y actualizaciones</div>
       <div class="btn-row">
-        <button id="btn-export-json" class="btn btn-primary btn-sm" style="flex:1" type="button">⬇ Exportar JSON</button>
+        <button id="btn-export-json" class="btn btn-primary btn-sm" style="flex:1" type="button">⬇ Respaldo JSON</button>
         <button id="btn-import-json" class="btn btn-secondary btn-sm" style="flex:1" type="button">⬆ Restaurar JSON</button>
+      </div>
+      <div class="btn-row" style="margin-top:8px;">
+        <button id="btn-settings-ofx" class="btn btn-secondary btn-sm" style="flex:1" type="button">🏦 Exportar OFX</button>
+        <button id="btn-settings-csv" class="btn btn-secondary btn-sm" style="flex:1" type="button">📄 Exportar CSV</button>
       </div>
       <div class="btn-row" style="margin-top:8px;">
         <button id="btn-check-update" class="btn btn-secondary btn-sm" style="flex:1" type="button">🔄 Buscar actualización de la app</button>
@@ -2828,6 +3563,16 @@ function renderSettingsContent() {
     els.backupInput.click();
   });
 
+  document.getElementById('btn-settings-ofx')?.addEventListener('click', () => {
+    closeModal();
+    handleExportOFX();
+  });
+
+  document.getElementById('btn-settings-csv')?.addEventListener('click', () => {
+    closeModal();
+    handleExportCSV();
+  });
+
   document.getElementById('btn-check-update')?.addEventListener('click', async () => {
     try {
       if ('serviceWorker' in navigator) {
@@ -2854,6 +3599,7 @@ function renderSettingsContent() {
 
     appState.accounts.push({
       id: `acc_custom_${Date.now()}`,
+      code: getNextAccountCode(appState.accounts, type),
       name,
       type,
       icon,
@@ -2868,16 +3614,8 @@ function renderSettingsContent() {
   els.modalSheet.querySelectorAll('[data-del-acc]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const id = btn.dataset.delAcc;
-      const inUse = appState.transactions.some((t) => t.debitAccountId === id || t.creditAccountId === id);
-      if (inUse) {
-        alert('Esta cuenta ya tiene movimientos registrados. Elimina esos movimientos primero si deseas quitarla.');
-        return;
-      }
-      appState.accounts = appState.accounts.filter((a) => a.id !== id);
-      saveState(appState);
-      render();
-      renderSettingsContent();
-      showToast('Cuenta eliminada');
+      closeModal();
+      handleDeleteAccountWithIntegrity(id);
     });
   });
 

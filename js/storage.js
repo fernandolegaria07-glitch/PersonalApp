@@ -1,14 +1,15 @@
 /**
- * Persistencia local (LocalStorage) + Respaldo / Restauración JSON
- * 100% en el dispositivo, sin cuentas ni servidores externos.
+ * Persistencia local (LocalStorage) + Respaldo / Restauración JSON completa (CU-03, CU-05)
+ * 100% en el dispositivo, retrocompatible con versiones anteriores.
  */
-import { DEFAULT_ACCOUNTS } from './accounting.js';
+import { DEFAULT_ACCOUNTS, getNextAccountCode } from './accounting.js';
+import { DEFAULT_PRESETS } from './finance-modules.js';
 
 const STORAGE_KEY = 'balancet_pwa_state_v1';
 
 export function getInitialState() {
   return {
-    version: 2,
+    version: 3,
     theme: 'auto', // 'auto' | 'light' | 'dark'
     accounts: structuredClone(DEFAULT_ACCOUNTS),
     transactions: [],
@@ -22,6 +23,13 @@ export function getInitialState() {
       finnhubKey: '',
       twelveDataKey: '',
     },
+    presets: structuredClone(DEFAULT_PRESETS),
+    recurringRules: [],
+    recurringExecutions: {},
+    budgets: [],
+    amortizationPlans: [],
+    alerts: [],
+    closedPeriods: [],
   };
 }
 
@@ -51,27 +59,42 @@ export function sanitizeState(raw) {
   const base = getInitialState();
   if (!raw || typeof raw !== 'object') return base;
 
+  const defaultById = new Map(DEFAULT_ACCOUNTS.map((a) => [a.id, a]));
   const accounts = Array.isArray(raw.accounts) && raw.accounts.length > 0
-    ? raw.accounts
-    : base.accounts;
+    ? raw.accounts.map((a) => ({ ...a }))
+    : structuredClone(DEFAULT_ACCOUNTS);
 
-  // Asegurar que exista al menos una cuenta de capital y la cuenta de inversiones
-  const hasCapital = accounts.some((a) => a.type === 'capital');
-  if (!hasCapital) {
-    accounts.push({ id: 'acc_capital', name: 'Capital Inicial', type: 'capital', icon: '🏛️', builtin: true });
+  // Asegurar cuentas mínimas clave
+  const requiredIds = ['acc_capital', 'acc_resultados_ant', 'acc_inversiones'];
+  for (const reqId of requiredIds) {
+    if (!accounts.some((a) => a.id === reqId)) {
+      const def = defaultById.get(reqId);
+      if (def) accounts.push({ ...def });
+    }
   }
-  const hasInvestmentsAcc = accounts.some((a) => a.id === 'acc_inversiones');
-  if (!hasInvestmentsAcc) {
-    accounts.push({ id: 'acc_inversiones', name: 'Inversiones', type: 'activo', icon: '📈', builtin: true });
+
+  // Asignar código contable (1xx..5xx) si viene de una versión anterior sin código
+  for (const acc of accounts) {
+    if (!acc.code) {
+      const def = defaultById.get(acc.id);
+      acc.code = def?.code || getNextAccountCode(accounts, acc.type || 'activo');
+    }
   }
 
   const rawSettings = raw.marketSettings && typeof raw.marketSettings === 'object' ? raw.marketSettings : {};
 
+  const transactions = Array.isArray(raw.transactions)
+    ? raw.transactions.map((tx) => ({
+        ...tx,
+        reviewStatus: tx.reviewStatus === 'reviewed' ? 'reviewed' : 'pending',
+      }))
+    : [];
+
   return {
-    version: 2,
+    version: 3,
     theme: ['auto', 'light', 'dark'].includes(raw.theme) ? raw.theme : 'auto',
     accounts,
-    transactions: Array.isArray(raw.transactions) ? raw.transactions : [],
+    transactions,
     tasks: Array.isArray(raw.tasks) ? raw.tasks : [],
     investments: Array.isArray(raw.investments) ? raw.investments : [],
     marketQuotes: raw.marketQuotes && typeof raw.marketQuotes === 'object' ? raw.marketQuotes : {},
@@ -82,12 +105,20 @@ export function sanitizeState(raw) {
       finnhubKey: typeof rawSettings.finnhubKey === 'string' ? rawSettings.finnhubKey : '',
       twelveDataKey: typeof rawSettings.twelveDataKey === 'string' ? rawSettings.twelveDataKey : '',
     },
+    presets: Array.isArray(raw.presets) ? raw.presets : structuredClone(DEFAULT_PRESETS),
+    recurringRules: Array.isArray(raw.recurringRules) ? raw.recurringRules : [],
+    recurringExecutions: raw.recurringExecutions && typeof raw.recurringExecutions === 'object' ? raw.recurringExecutions : {},
+    budgets: Array.isArray(raw.budgets) ? raw.budgets : [],
+    amortizationPlans: Array.isArray(raw.amortizationPlans) ? raw.amortizationPlans : [],
+    alerts: Array.isArray(raw.alerts) ? raw.alerts : [],
+    closedPeriods: Array.isArray(raw.closedPeriods) ? raw.closedPeriods : [],
   };
 }
 
 export function exportBackupJSON(state) {
   const payload = {
-    app: 'BalanceT',
+    app: 'BalanceT-ContaFlash',
+    version: 3,
     exportedAt: new Date().toISOString(),
     data: state,
   };
@@ -96,7 +127,7 @@ export function exportBackupJSON(state) {
   const a = document.createElement('a');
   const dateStamp = new Date().toISOString().slice(0, 10);
   a.href = url;
-  a.download = `balancet-respaldo-${dateStamp}.json`;
+  a.download = `contaflash-backup-${dateStamp}.json`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
@@ -106,8 +137,26 @@ export function exportBackupJSON(state) {
 export function parseBackupJSON(text) {
   const parsed = JSON.parse(text);
   const candidate = parsed?.data && typeof parsed.data === 'object' ? parsed.data : parsed;
-  if (!Array.isArray(candidate?.transactions) || !Array.isArray(candidate?.tasks)) {
-    throw new Error('El archivo no tiene el formato válido de respaldo de BalanceT.');
+  if (!candidate || typeof candidate !== 'object') {
+    throw new Error('El archivo no contiene un JSON válido.');
   }
-  return sanitizeState(candidate);
+  if (!Array.isArray(candidate.transactions) && !Array.isArray(candidate.accounts)) {
+    throw new Error('El archivo no tiene la estructura válida de respaldo (faltan cuentas o asientos).');
+  }
+  const sanitized = sanitizeState(candidate);
+  return {
+    state: sanitized,
+    summary: {
+      accounts: sanitized.accounts.length,
+      transactions: sanitized.transactions.length,
+      budgets: sanitized.budgets.length,
+      recurringRules: sanitized.recurringRules.length,
+      amortizationPlans: sanitized.amortizationPlans.length,
+      alerts: sanitized.alerts.length,
+      closedPeriods: sanitized.closedPeriods.length,
+      investments: sanitized.investments.length,
+      tasks: sanitized.tasks.length,
+      exportedAt: parsed?.exportedAt || null,
+    },
+  };
 }

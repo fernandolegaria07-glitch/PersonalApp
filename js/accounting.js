@@ -1,51 +1,54 @@
 /**
- * Motor contable automático (Partida Doble y Esquemas de Mayor / Cuentas T)
+ * Motor contable automático (Partida Doble, Asientos Multi-cuenta, Cuentas T,
+ * Balance General, Estado de Resultados, Cierre de Periodo y Reporte Semanal).
+ *
  * Naturaleza de cuentas:
- *  - activo:   Deudora   (+ Debe / - Haber)
- *  - gastos:   Deudora   (+ Debe / - Haber)
- *  - pasivo:   Acreedora (- Debe / + Haber)
- *  - capital:  Acreedora (- Debe / + Haber)
- *  - ingresos: Acreedora (- Debe / + Haber)
+ *  - activo (1xx):   Deudora   (+ Debe / - Haber)
+ *  - pasivo (2xx):   Acreedora (- Debe / + Haber)
+ *  - capital (3xx):  Acreedora (- Debe / + Haber)
+ *  - ingresos (4xx): Acreedora (- Debe / + Haber)
+ *  - gastos (5xx):   Deudora   (+ Debe / - Haber)
  */
 
 export const ACCOUNT_TYPES = {
-  activo: { label: 'Activo', nature: 'deudora', color: '#0a84ff', badgeBg: 'rgba(10, 132, 255, 0.14)' },
-  pasivo: { label: 'Pasivo', nature: 'acreedora', color: '#ff9f0a', badgeBg: 'rgba(255, 159, 10, 0.16)' },
-  capital: { label: 'Capital', nature: 'acreedora', color: '#af52de', badgeBg: 'rgba(175, 82, 222, 0.15)' },
-  ingresos: { label: 'Ingresos', nature: 'acreedora', color: '#30d158', badgeBg: 'rgba(48, 209, 88, 0.15)' },
-  gastos: { label: 'Gastos', nature: 'deudora', color: '#ff453a', badgeBg: 'rgba(255, 69, 58, 0.15)' },
+  activo: { label: 'Activo', prefix: '1', nature: 'deudora', color: '#0a84ff', badgeBg: 'rgba(10, 132, 255, 0.14)' },
+  pasivo: { label: 'Pasivo', prefix: '2', nature: 'acreedora', color: '#ff9f0a', badgeBg: 'rgba(255, 159, 10, 0.16)' },
+  capital: { label: 'Capital', prefix: '3', nature: 'acreedora', color: '#af52de', badgeBg: 'rgba(175, 82, 222, 0.15)' },
+  ingresos: { label: 'Ingresos', prefix: '4', nature: 'acreedora', color: '#30d158', badgeBg: 'rgba(48, 209, 88, 0.15)' },
+  gastos: { label: 'Gastos', prefix: '5', nature: 'deudora', color: '#ff453a', badgeBg: 'rgba(255, 69, 58, 0.15)' },
 };
 
 export const DEFAULT_ACCOUNTS = [
-  // Activos (medios de pago / dinero disponible)
-  { id: 'acc_efectivo', name: 'Efectivo', type: 'activo', icon: '💵', builtin: true },
-  { id: 'acc_banco', name: 'Banco / Débito', type: 'activo', icon: '🏦', builtin: true },
-  { id: 'acc_ahorro', name: 'Ahorros', type: 'activo', icon: '🐷', builtin: true },
-  { id: 'acc_inversiones', name: 'Inversiones', type: 'activo', icon: '📈', builtin: true },
-  { id: 'acc_por_cobrar', name: 'Por Cobrar', type: 'activo', icon: '🤝', builtin: true },
+  // Activos (1xx)
+  { id: 'acc_efectivo', code: '101', name: 'Efectivo', type: 'activo', icon: '💵', builtin: true },
+  { id: 'acc_banco', code: '102', name: 'Banco / Débito', type: 'activo', icon: '🏦', builtin: true },
+  { id: 'acc_ahorro', code: '103', name: 'Ahorros', type: 'activo', icon: '🐷', builtin: true },
+  { id: 'acc_inversiones', code: '104', name: 'Inversiones', type: 'activo', icon: '📈', builtin: true },
+  { id: 'acc_por_cobrar', code: '105', name: 'Por Cobrar', type: 'activo', icon: '🤝', builtin: true },
 
-  // Pasivos (deudas / tarjetas de crédito)
-  { id: 'acc_tdc', name: 'Tarjeta de Crédito', type: 'pasivo', icon: '💳', builtin: true },
-  { id: 'acc_prestamos', name: 'Préstamos / Deudas', type: 'pasivo', icon: '🧾', builtin: true },
+  // Pasivos (2xx)
+  { id: 'acc_tdc', code: '201', name: 'Tarjeta de Crédito', type: 'pasivo', icon: '💳', builtin: true },
+  { id: 'acc_prestamos', code: '202', name: 'Préstamos / Deudas', type: 'pasivo', icon: '🧾', builtin: true },
 
-  // Capital
-  { id: 'acc_capital', name: 'Capital Inicial', type: 'capital', icon: '🏛️', builtin: true },
+  // Capital (3xx)
+  { id: 'acc_capital', code: '301', name: 'Capital Inicial', type: 'capital', icon: '🏛️', builtin: true },
+  { id: 'acc_resultados_ant', code: '302', name: 'Utilidad o Pérdida Ej. Anteriores', type: 'capital', icon: '📚', builtin: true },
 
-  // Ingresos
-  { id: 'acc_sueldo', name: 'Sueldo / Trabajo', type: 'ingresos', icon: '💼', builtin: true },
-  { id: 'acc_beca', name: 'Beca / Apoyo', type: 'ingresos', icon: '🎓', builtin: true },
-  { id: 'acc_ventas', name: 'Ventas / Freelance', type: 'ingresos', icon: '⚡', builtin: true },
-  { id: 'acc_otros_ing', name: 'Otros Ingresos', type: 'ingresos', icon: '✨', builtin: true },
+  // Ingresos (4xx)
+  { id: 'acc_sueldo', code: '401', name: 'Sueldo / Trabajo', type: 'ingresos', icon: '💼', builtin: true },
+  { id: 'acc_beca', code: '402', name: 'Beca / Apoyo', type: 'ingresos', icon: '🎓', builtin: true },
+  { id: 'acc_ventas', code: '403', name: 'Ventas / Freelance', type: 'ingresos', icon: '⚡', builtin: true },
+  { id: 'acc_otros_ing', code: '404', name: 'Otros Ingresos', type: 'ingresos', icon: '✨', builtin: true },
 
-  // Gastos
-  { id: 'acc_comida', name: 'Comida', type: 'gastos', icon: '🍔', builtin: true },
-  { id: 'acc_transporte', name: 'Transporte', type: 'gastos', icon: '🚇', builtin: true },
-  { id: 'acc_escuela', name: 'Escuela / Libros', type: 'gastos', icon: '📚', builtin: true },
-  { id: 'acc_servicios', name: 'Servicios / Apps', type: 'gastos', icon: '📱', builtin: true },
-  { id: 'acc_ocio', name: 'Entretenimiento', type: 'gastos', icon: '🎮', builtin: true },
-  { id: 'acc_salud', name: 'Salud', type: 'gastos', icon: '🩺', builtin: true },
-  { id: 'acc_compras', name: 'Compras / Ropa', type: 'gastos', icon: '🛍️', builtin: true },
-  { id: 'acc_otros_gas', name: 'Otros Gastos', type: 'gastos', icon: '📦', builtin: true },
+  // Gastos (5xx)
+  { id: 'acc_comida', code: '501', name: 'Comida', type: 'gastos', icon: '🍔', builtin: true },
+  { id: 'acc_transporte', code: '502', name: 'Transporte', type: 'gastos', icon: '🚇', builtin: true },
+  { id: 'acc_escuela', code: '503', name: 'Escuela / Libros', type: 'gastos', icon: '📚', builtin: true },
+  { id: 'acc_servicios', code: '504', name: 'Servicios / Apps', type: 'gastos', icon: '📱', builtin: true },
+  { id: 'acc_ocio', code: '505', name: 'Entretenimiento', type: 'gastos', icon: '🎮', builtin: true },
+  { id: 'acc_salud', code: '506', name: 'Salud', type: 'gastos', icon: '🩺', builtin: true },
+  { id: 'acc_compras', code: '507', name: 'Compras / Ropa', type: 'gastos', icon: '🛍️', builtin: true },
+  { id: 'acc_otros_gas', code: '508', name: 'Otros Gastos', type: 'gastos', icon: '📦', builtin: true },
 ];
 
 export const TRANSACTION_KINDS = {
@@ -84,71 +87,156 @@ export const TRANSACTION_KINDS = {
     color: '#af52de',
     icon: '★',
   },
+  poliza: {
+    label: 'Póliza directa',
+    shortLabel: 'Póliza',
+    description: 'Elegir directamente Cargo (Debe) y Abono (Haber), simple o multi-cuenta',
+    color: '#6366f1',
+    icon: '⚖️',
+  },
 };
+
+export function round2(n) {
+  return Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+}
+
+export function formatCurrency(amount) {
+  const value = Number(amount) || 0;
+  return new Intl.NumberFormat('es-MX', {
+    style: 'currency',
+    currency: 'MXN',
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(value);
+}
+
+export function getTodayISO() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function getCurrentMonthISO() {
+  return getTodayISO().slice(0, 7);
+}
+
+export function parseLocalDate(iso) {
+  const [y, m, d] = String(iso || getTodayISO()).split('-').map(Number);
+  return new Date(y, (m || 1) - 1, d || 1);
+}
+
+export function formatLocalDateISO(date) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function addDaysISO(iso, days) {
+  const dt = parseLocalDate(iso);
+  dt.setDate(dt.getDate() + days);
+  return formatLocalDateISO(dt);
+}
+
+export function getWeekStartISO(iso = getTodayISO()) {
+  const dt = parseLocalDate(iso);
+  const day = dt.getDay();
+  const diffToMonday = day === 0 ? -6 : 1 - day;
+  dt.setDate(dt.getDate() + diffToMonday);
+  return formatLocalDateISO(dt);
+}
+
+/**
+ * Genera el siguiente código contable disponible (1xx..5xx) para una cuenta nueva.
+ */
+export function getNextAccountCode(accounts, type) {
+  const prefix = ACCOUNT_TYPES[type]?.prefix || '1';
+  const samePrefix = accounts
+    .map((a) => Number(a.code))
+    .filter((n) => Number.isFinite(n) && String(n).startsWith(prefix));
+  if (samePrefix.length === 0) return `${prefix}01`;
+  return String(Math.max(...samePrefix) + 1);
+}
+
+/**
+ * Devuelve las líneas contables normalizadas de cualquier asiento (simple o multi-cuenta).
+ * @returns {Array<{ accountId: string, side: 'debit'|'credit', amount: number }>}
+ */
+export function getTransactionLines(tx) {
+  if (!tx) return [];
+  if (Array.isArray(tx.lines) && tx.lines.length >= 2) {
+    return tx.lines
+      .map((l) => ({
+        accountId: l.accountId,
+        side: l.side === 'credit' ? 'credit' : 'debit',
+        amount: round2(Number(l.amount) || 0),
+      }))
+      .filter((l) => l.accountId && l.amount > 0);
+  }
+
+  const amt = round2(Number(tx.amount) || 0);
+  if (amt <= 0) return [];
+  const lines = [];
+  if (tx.debitAccountId) lines.push({ accountId: tx.debitAccountId, side: 'debit', amount: amt });
+  if (tx.creditAccountId) lines.push({ accountId: tx.creditAccountId, side: 'credit', amount: amt });
+  return lines;
+}
+
+export function isMultiAccountTx(tx) {
+  return Array.isArray(tx?.lines) && tx.lines.length > 2;
+}
+
+export function getTransactionTotalAmount(tx) {
+  const lines = getTransactionLines(tx);
+  const sumDebit = round2(lines.filter((l) => l.side === 'debit').reduce((s, l) => s + l.amount, 0));
+  return sumDebit > 0 ? sumDebit : round2(Number(tx?.amount) || 0);
+}
+
+export function getLiabilityCreditsInTx(tx, accounts) {
+  const accountMap = new Map(accounts.map((a) => [a.id, a]));
+  return getTransactionLines(tx)
+    .filter((l) => l.side === 'credit' && accountMap.get(l.accountId)?.type === 'pasivo')
+    .map((l) => ({ ...l, account: accountMap.get(l.accountId) }));
+}
 
 /**
  * Convierte una operación amigable en su asiento contable exacto (Cargo / Debe y Abono / Haber).
- * @param {{ kind: string, primaryAccountId: string, secondaryAccountId: string, accounts: Array }} params
- * @returns {{ debitAccountId: string, creditAccountId: string }}
  */
 export function resolveDoubleEntry({ kind, primaryAccountId, secondaryAccountId, accounts }) {
   const capitalAcc = accounts.find((a) => a.type === 'capital')?.id || 'acc_capital';
 
   switch (kind) {
     case 'gasto':
-      // Cargo: Cuenta de Gasto (+Gasto) | Abono: Medio de pago (-Activo o +Pasivo)
-      return {
-        debitAccountId: primaryAccountId,
-        creditAccountId: secondaryAccountId,
-      };
+      return { debitAccountId: primaryAccountId, creditAccountId: secondaryAccountId };
     case 'ingreso':
-      // Cargo: Cuenta destino (+Activo) | Abono: Cuenta de Ingreso (+Ingreso)
-      return {
-        debitAccountId: secondaryAccountId,
-        creditAccountId: primaryAccountId,
-      };
+      return { debitAccountId: secondaryAccountId, creditAccountId: primaryAccountId };
     case 'transferencia':
-      // Cargo: Cuenta destino (+Activo) | Abono: Cuenta origen (-Activo)
-      return {
-        debitAccountId: secondaryAccountId,
-        creditAccountId: primaryAccountId,
-      };
+      return { debitAccountId: secondaryAccountId, creditAccountId: primaryAccountId };
     case 'pago_deuda':
-      // Cargo: Cuenta de Pasivo (-Deuda) | Abono: Cuenta de Activo (-Dinero)
-      return {
-        debitAccountId: primaryAccountId,
-        creditAccountId: secondaryAccountId,
-      };
+      return { debitAccountId: primaryAccountId, creditAccountId: secondaryAccountId };
+    case 'poliza':
+      return { debitAccountId: primaryAccountId, creditAccountId: secondaryAccountId };
     case 'saldo_inicial': {
       const targetAcc = accounts.find((a) => a.id === primaryAccountId);
       if (targetAcc && targetAcc.type === 'pasivo') {
-        // Deuda inicial: Cargo a Capital Inicial, Abono a Pasivo
-        return {
-          debitAccountId: capitalAcc,
-          creditAccountId: primaryAccountId,
-        };
+        return { debitAccountId: capitalAcc, creditAccountId: primaryAccountId };
       }
-      // Dinero inicial: Cargo a Activo, Abono a Capital Inicial
-      return {
-        debitAccountId: primaryAccountId,
-        creditAccountId: capitalAcc,
-      };
+      return { debitAccountId: primaryAccountId, creditAccountId: capitalAcc };
     }
     default:
-      return {
-        debitAccountId: primaryAccountId,
-        creditAccountId: secondaryAccountId,
-      };
+      return { debitAccountId: primaryAccountId, creditAccountId: secondaryAccountId };
   }
 }
 
 /**
- * Construye todas las Cuentas T (Esquemas de Mayor) a partir de las transacciones.
+ * Construye todas las Cuentas T (Esquemas de Mayor), Balanza de Comprobación
+ * y partidas pendientes por liquidar en cuentas de Pasivo (CU-19).
  */
 export function buildTAccounts(transactions, accounts, monthFilter = 'all') {
   const accountMap = new Map(accounts.map((a) => [a.id, a]));
 
-  // Ordenar cronológicamente para numerar los asientos (#1, #2, ...)
   const sorted = [...transactions]
     .filter((tx) => {
       if (monthFilter === 'all') return true;
@@ -161,7 +249,11 @@ export function buildTAccounts(transactions, accounts, monthFilter = 'all') {
     });
 
   const ledger = new Map();
-  for (const acc of accounts) {
+  const sortedAccounts = [...accounts].sort((a, b) =>
+    String(a.code || '999').localeCompare(String(b.code || '999'), undefined, { numeric: true })
+  );
+
+  for (const acc of sortedAccounts) {
     ledger.set(acc.id, {
       account: acc,
       typeMeta: ACCOUNT_TYPES[acc.type] || ACCOUNT_TYPES.activo,
@@ -173,6 +265,7 @@ export function buildTAccounts(transactions, accounts, monthFilter = 'all') {
       saldoAcreedor: 0,
       balanceSigned: 0,
       isSettled: false,
+      pendingItems: [], // Partidas pendientes por liquidar (Pasivos)
     });
   }
 
@@ -181,41 +274,45 @@ export function buildTAccounts(transactions, accounts, monthFilter = 'all') {
 
   sorted.forEach((tx, index) => {
     const entryNumber = index + 1;
-    const amount = Number(tx.amount) || 0;
-    if (amount <= 0) return;
+    const lines = getTransactionLines(tx);
+    if (lines.length === 0) return;
 
-    const debitEntry = ledger.get(tx.debitAccountId);
-    const creditEntry = ledger.get(tx.creditAccountId);
+    const debitLines = lines.filter((l) => l.side === 'debit');
+    const creditLines = lines.filter((l) => l.side === 'credit');
+    const debitSummary = debitLines.map((l) => accountMap.get(l.accountId)?.name || 'Cuenta').join(', ');
+    const creditSummary = creditLines.map((l) => accountMap.get(l.accountId)?.name || 'Cuenta').join(', ');
 
-    const debitAccName = accountMap.get(tx.debitAccountId)?.name || 'Cuenta eliminada';
-    const creditAccName = accountMap.get(tx.creditAccountId)?.name || 'Cuenta eliminada';
+    for (const line of lines) {
+      const entry = ledger.get(line.accountId);
+      if (!entry) continue;
 
-    if (debitEntry) {
-      debitEntry.debits.push({
-        entryNumber,
-        txId: tx.id,
-        date: tx.date,
-        concept: tx.concept,
-        amount,
-        counterpartName: creditAccName,
-        kind: tx.kind,
-      });
-      debitEntry.totalDebit += amount;
-      globalTotalDebit += amount;
-    }
-
-    if (creditEntry) {
-      creditEntry.credits.push({
-        entryNumber,
-        txId: tx.id,
-        date: tx.date,
-        concept: tx.concept,
-        amount,
-        counterpartName: debitAccName,
-        kind: tx.kind,
-      });
-      creditEntry.totalCredit += amount;
-      globalTotalCredit += amount;
+      if (line.side === 'debit') {
+        entry.debits.push({
+          entryNumber,
+          txId: tx.id,
+          date: tx.date,
+          concept: tx.concept,
+          amount: line.amount,
+          counterpartName: creditSummary,
+          kind: tx.kind,
+          reviewStatus: tx.reviewStatus || 'pending',
+        });
+        entry.totalDebit = round2(entry.totalDebit + line.amount);
+        globalTotalDebit = round2(globalTotalDebit + line.amount);
+      } else {
+        entry.credits.push({
+          entryNumber,
+          txId: tx.id,
+          date: tx.date,
+          concept: tx.concept,
+          amount: line.amount,
+          counterpartName: debitSummary,
+          kind: tx.kind,
+          reviewStatus: tx.reviewStatus || 'pending',
+        });
+        entry.totalCredit = round2(entry.totalCredit + line.amount);
+        globalTotalCredit = round2(globalTotalCredit + line.amount);
+      }
     }
   });
 
@@ -235,18 +332,42 @@ export function buildTAccounts(transactions, accounts, monthFilter = 'all') {
     } else if (diff > 0) {
       item.saldoDeudor = diff;
       item.saldoAcreedor = 0;
-      sumSaldoDeudor += diff;
+      sumSaldoDeudor = round2(sumSaldoDeudor + diff);
     } else {
       item.saldoDeudor = 0;
       item.saldoAcreedor = Math.abs(diff);
-      sumSaldoAcreedor += Math.abs(diff);
+      sumSaldoAcreedor = round2(sumSaldoAcreedor + Math.abs(diff));
     }
 
-    // Saldo según su naturaleza natural (positivo si coincide con su naturaleza)
     item.balanceSigned =
       item.typeMeta.nature === 'deudora'
         ? round2(item.totalDebit - item.totalCredit)
         : round2(item.totalCredit - item.totalDebit);
+
+    // Partidas pendientes por liquidar en cuentas de Pasivo (FIFO sobre abonos menos cargos)
+    if (item.account.type === 'pasivo' && item.saldoAcreedor > 0) {
+      let remainingPayments = item.totalDebit;
+      const openItems = [];
+      for (const cr of item.credits) {
+        if (remainingPayments >= cr.amount - 0.005) {
+          remainingPayments = round2(Math.max(0, remainingPayments - cr.amount));
+          continue;
+        }
+        const pendingAmt = round2(cr.amount - remainingPayments);
+        remainingPayments = 0;
+        if (pendingAmt > 0.005) {
+          openItems.push({
+            txId: cr.txId,
+            entryNumber: cr.entryNumber,
+            date: cr.date,
+            concept: cr.concept,
+            originalAmount: cr.amount,
+            pendingAmount: pendingAmt,
+          });
+        }
+      }
+      item.pendingItems = openItems;
+    }
 
     result.push(item);
   }
@@ -263,6 +384,346 @@ export function buildTAccounts(transactions, accounts, monthFilter = 'all') {
         Math.abs(globalTotalDebit - globalTotalCredit) < 0.01 &&
         Math.abs(sumSaldoDeudor - sumSaldoAcreedor) < 0.01,
     },
+  };
+}
+
+/**
+ * Control de integridad al eliminar cuenta contable (CU-22).
+ */
+export function checkAccountDeletionIntegrity(accountId, state) {
+  const accounts = state.accounts || [];
+  if (accounts.length <= 2) {
+    return {
+      canDelete: false,
+      reason: 'Debes conservar al menos 2 cuentas en el catálogo contable.',
+      linkedPresets: [],
+      linkedRecurring: [],
+    };
+  }
+
+  const { tAccounts } = buildTAccounts(state.transactions || [], accounts, 'all');
+  const tAcc = tAccounts.find((t) => t.account.id === accountId);
+  if (tAcc && Math.abs(tAcc.balanceSigned) >= 0.01) {
+    return {
+      canDelete: false,
+      reason: `La cuenta "${tAcc.account.name}" tiene un saldo activo de ${formatCurrency(Math.abs(tAcc.balanceSigned))}. Solo se pueden eliminar cuentas saldadas ($0.00).`,
+      linkedPresets: [],
+      linkedRecurring: [],
+    };
+  }
+
+  const linkedPresets = (state.presets || []).filter((p) =>
+    (p.lines || []).some((l) => l.accountId === accountId)
+  );
+  const linkedRecurring = (state.recurringRules || []).filter(
+    (r) => r.debitAccountId === accountId || r.creditAccountId === accountId
+  );
+
+  return {
+    canDelete: true,
+    reason: null,
+    linkedPresets,
+    linkedRecurring,
+    account: tAcc?.account || accounts.find((a) => a.id === accountId),
+  };
+}
+
+/**
+ * Balance General actual (CU-32) y comprobación Activo = Pasivo + Capital.
+ */
+export function computeBalanceSheet(transactions, accounts) {
+  const { tAccounts } = buildTAccounts(transactions, accounts, 'all');
+  const incomeStmt = computeIncomeStatement(transactions, accounts, 'all');
+
+  const assets = tAccounts
+    .filter((t) => t.account.type === 'activo' && Math.abs(t.balanceSigned) >= 0.01)
+    .map((t) => ({ account: t.account, balance: t.balanceSigned }));
+
+  const liabilities = tAccounts
+    .filter((t) => t.account.type === 'pasivo' && Math.abs(t.balanceSigned) >= 0.01)
+    .map((t) => ({ account: t.account, balance: t.balanceSigned, pendingItems: t.pendingItems || [] }));
+
+  const equity = tAccounts
+    .filter((t) => t.account.type === 'capital' && Math.abs(t.balanceSigned) >= 0.01)
+    .map((t) => ({ account: t.account, balance: t.balanceSigned }));
+
+  const totalAssets = round2(assets.reduce((s, a) => s + a.balance, 0));
+  const totalLiabilities = round2(liabilities.reduce((s, l) => s + l.balance, 0));
+  const totalCapitalBase = round2(equity.reduce((s, c) => s + c.balance, 0));
+  const currentPeriodResult = incomeStmt.netResult;
+  const totalEquity = round2(totalCapitalBase + currentPeriodResult);
+  const netWorth = round2(totalAssets - totalLiabilities);
+  const pasivoMasCapital = round2(totalLiabilities + totalEquity);
+  const isBalanced = Math.abs(totalAssets - pasivoMasCapital) < 0.02;
+
+  return {
+    assets,
+    liabilities,
+    equity,
+    totalAssets,
+    totalLiabilities,
+    totalCapitalBase,
+    currentPeriodResult,
+    totalEquity,
+    netWorth,
+    pasivoMasCapital,
+    isBalanced,
+  };
+}
+
+/**
+ * Estado de Resultados del periodo (CU-33).
+ */
+export function computeIncomeStatement(transactions, accounts, monthFilter = 'all') {
+  const { tAccounts } = buildTAccounts(transactions, accounts, monthFilter);
+
+  const incomes = tAccounts
+    .filter((t) => t.account.type === 'ingresos' && Math.abs(t.balanceSigned) >= 0.01)
+    .map((t) => ({ account: t.account, balance: t.balanceSigned }))
+    .sort((a, b) => b.balance - a.balance);
+
+  const expenses = tAccounts
+    .filter((t) => t.account.type === 'gastos' && Math.abs(t.balanceSigned) >= 0.01)
+    .map((t) => ({ account: t.account, balance: t.balanceSigned }))
+    .sort((a, b) => b.balance - a.balance);
+
+  const totalIncome = round2(incomes.reduce((s, i) => s + i.balance, 0));
+  const totalExpenses = round2(expenses.reduce((s, e) => s + e.balance, 0));
+  const netResult = round2(totalIncome - totalExpenses);
+  const savingsPct = totalIncome > 0 ? round2((netResult / totalIncome) * 100) : 0;
+
+  return {
+    incomes,
+    expenses,
+    totalIncome,
+    totalExpenses,
+    netResult,
+    savingsPct,
+  };
+}
+
+/**
+ * Cierre / Corte de Periodo (CU-34):
+ * - Salda en $0.00 Ingresos y Gastos transfiriendo utilidad/pérdida a 302 (Utilidad o Pérdida Ej. Anteriores).
+ * - Archiva pólizas del periodo cerrado y guarda el Balance General oficial del ejercicio.
+ * - Abre el nuevo periodo con saldos iniciales de Activo, Capital y Pasivo (desglosando
+ *   partidas individuales pendientes de Pasivo sin duplicar importes).
+ */
+export function executePeriodClose(state, periodLabel = '') {
+  const accounts = [...(state.accounts || [])];
+  const transactions = [...(state.transactions || [])];
+
+  if (transactions.length === 0) {
+    throw new Error('No hay movimientos en el periodo actual para realizar un cierre.');
+  }
+
+  let retAcc = accounts.find((a) => a.id === 'acc_resultados_ant');
+  if (!retAcc) {
+    retAcc = {
+      id: 'acc_resultados_ant',
+      code: '302',
+      name: 'Utilidad o Pérdida Ej. Anteriores',
+      type: 'capital',
+      icon: '📚',
+      builtin: true,
+    };
+    accounts.push(retAcc);
+  }
+
+  const today = getTodayISO();
+  const label = periodLabel.trim() || `Ejercicio cerrado al ${today}`;
+
+  const preCloseIncome = computeIncomeStatement(transactions, accounts, 'all');
+  const preCloseBalance = computeBalanceSheet(transactions, accounts);
+  const { tAccounts: preCloseLedger } = buildTAccounts(transactions, accounts, 'all');
+
+  // 1. Póliza de cierre de resultados (salda 4xx y 5xx contra 302)
+  const closingLines = [];
+  for (const inc of preCloseIncome.incomes) {
+    if (inc.balance > 0) {
+      closingLines.push({ accountId: inc.account.id, side: 'debit', amount: inc.balance });
+    } else if (inc.balance < 0) {
+      closingLines.push({ accountId: inc.account.id, side: 'credit', amount: Math.abs(inc.balance) });
+    }
+  }
+  for (const exp of preCloseIncome.expenses) {
+    if (exp.balance > 0) {
+      closingLines.push({ accountId: exp.account.id, side: 'credit', amount: exp.balance });
+    } else if (exp.balance < 0) {
+      closingLines.push({ accountId: exp.account.id, side: 'debit', amount: Math.abs(exp.balance) });
+    }
+  }
+  if (preCloseIncome.netResult > 0) {
+    closingLines.push({ accountId: retAcc.id, side: 'credit', amount: preCloseIncome.netResult });
+  } else if (preCloseIncome.netResult < 0) {
+    closingLines.push({ accountId: retAcc.id, side: 'debit', amount: Math.abs(preCloseIncome.netResult) });
+  }
+
+  const archivedTransactions = [...transactions];
+  if (closingLines.length >= 2) {
+    const closeAmt = round2(closingLines.filter((l) => l.side === 'debit').reduce((s, l) => s + l.amount, 0));
+    archivedTransactions.push({
+      id: `tx_close_${Date.now()}`,
+      kind: 'poliza',
+      date: today,
+      amount: closeAmt,
+      concept: `Póliza de cierre de resultados (${label})`,
+      lines: closingLines,
+      reviewStatus: 'reviewed',
+      notes: 'Cierre automático de cuentas de ingresos y gastos',
+      createdAt: Date.now(),
+    });
+  }
+
+  // Balance post-cierre oficial (donde 4xx y 5xx están en $0.00 y 302 ya absorbió netResult)
+  const postCloseBalance = computeBalanceSheet(archivedTransactions, accounts);
+  const { tAccounts: postCloseLedger } = buildTAccounts(archivedTransactions, accounts, 'all');
+
+  const closedPeriodRecord = {
+    id: `period_${Date.now()}`,
+    label,
+    closedAt: today,
+    createdAt: Date.now(),
+    balanceSheet: postCloseBalance,
+    incomeStatement: preCloseIncome,
+    zeroedResultAccounts: [
+      ...preCloseIncome.incomes.map((i) => ({ ...i.account, finalBeforeClose: i.balance, afterClose: 0 })),
+      ...preCloseIncome.expenses.map((e) => ({ ...e.account, finalBeforeClose: e.balance, afterClose: 0 })),
+    ],
+    archivedCount: archivedTransactions.length,
+    archivedTransactions,
+  };
+
+  // 2. Generar asientos de apertura del nuevo periodo (con partidas individuales en Pasivo)
+  const newPeriodTransactions = [];
+  const openingDate = today;
+  const nowTs = Date.now();
+  const baseOpeningLines = [];
+
+  // Activos -> saldo inicial
+  for (const t of postCloseLedger) {
+    if (t.account.type === 'activo' && Math.abs(t.balanceSigned) >= 0.01) {
+      baseOpeningLines.push({
+        accountId: t.account.id,
+        side: t.balanceSigned > 0 ? 'debit' : 'credit',
+        amount: Math.abs(t.balanceSigned),
+      });
+    }
+  }
+
+  // Capital -> saldo inicial (incluye 302 ya actualizado)
+  for (const t of postCloseLedger) {
+    if (t.account.type === 'capital' && Math.abs(t.balanceSigned) >= 0.01) {
+      baseOpeningLines.push({
+        accountId: t.account.id,
+        side: t.balanceSigned > 0 ? 'credit' : 'debit',
+        amount: Math.abs(t.balanceSigned),
+      });
+    }
+  }
+
+  // Pasivos -> desglosados por partida individual pendiente (sin duplicar importes)
+  const passiveOpeningItems = [];
+  for (const t of postCloseLedger) {
+    if (t.account.type === 'pasivo' && Math.abs(t.balanceSigned) >= 0.01) {
+      if (t.balanceSigned > 0 && t.pendingItems && t.pendingItems.length > 0) {
+        for (const item of t.pendingItems) {
+          passiveOpeningItems.push({
+            accountId: t.account.id,
+            concept: `Saldo pendiente: ${item.concept}`,
+            date: item.date || openingDate,
+            amount: item.pendingAmount,
+          });
+        }
+      } else {
+        baseOpeningLines.push({
+          accountId: t.account.id,
+          side: t.balanceSigned > 0 ? 'credit' : 'debit',
+          amount: Math.abs(t.balanceSigned),
+        });
+      }
+    }
+  }
+
+  // Si hay partidas individuales de pasivo, usamos una cuenta puente temporal? No:
+  // Cada partida individual de pasivo va como Abono a Pasivo y Cargo a Capital Inicial?
+  // Mejor: para no alterar el saldo real de Capital ni duplicar, incluimos todas las líneas
+  // de Pasivo dentro de asientos balanceados:
+  // - Cada partida pendiente de pasivo entra como asiento individual (Cargo a Puente/Activo? No,
+  //   si lo metemos contra acc_capital y compensamos exactamente en el asiento de apertura general,
+  //   el saldo final de CADA cuenta —Activo, Pasivo y Capital— queda 100% EXACTO y cada partida
+  //   pendiente de Pasivo tiene su propia póliza individual para Amortización y Alertas!).
+  const bridgeAccId = accounts.find((a) => a.id === 'acc_capital')?.id || retAcc.id;
+  let totalPassiveItems = 0;
+
+  passiveOpeningItems.forEach((pItem, idx) => {
+    totalPassiveItems = round2(totalPassiveItems + pItem.amount);
+    newPeriodTransactions.push({
+      id: `tx_open_p_${nowTs}_${idx}`,
+      kind: 'saldo_inicial',
+      date: openingDate,
+      amount: pItem.amount,
+      concept: pItem.concept,
+      primaryAccountId: pItem.accountId,
+      secondaryAccountId: bridgeAccId,
+      debitAccountId: bridgeAccId,
+      creditAccountId: pItem.accountId,
+      lines: [
+        { accountId: bridgeAccId, side: 'debit', amount: pItem.amount },
+        { accountId: pItem.accountId, side: 'credit', amount: pItem.amount },
+      ],
+      reviewStatus: 'reviewed',
+      notes: `Trasladado del cierre (${label}) · Fecha original: ${pItem.date}`,
+      createdAt: nowTs + idx + 1,
+    });
+  });
+
+  // Compensación exacta del puente en la póliza general de apertura
+  if (totalPassiveItems > 0) {
+    baseOpeningLines.push({
+      accountId: bridgeAccId,
+      side: 'credit',
+      amount: totalPassiveItems,
+    });
+  }
+
+  // Consolidar líneas del mismo accountId en la póliza de apertura general
+  const mergedOpeningMap = new Map();
+  for (const line of baseOpeningLines) {
+    const signed = line.side === 'debit' ? line.amount : -line.amount;
+    mergedOpeningMap.set(line.accountId, round2((mergedOpeningMap.get(line.accountId) || 0) + signed));
+  }
+  const finalOpeningLines = [];
+  for (const [accountId, net] of mergedOpeningMap.entries()) {
+    if (Math.abs(net) < 0.01) continue;
+    finalOpeningLines.push({
+      accountId,
+      side: net > 0 ? 'debit' : 'credit',
+      amount: Math.abs(net),
+    });
+  }
+
+  if (finalOpeningLines.length >= 2) {
+    const openDebitSum = round2(finalOpeningLines.filter((l) => l.side === 'debit').reduce((s, l) => s + l.amount, 0));
+    newPeriodTransactions.unshift({
+      id: `tx_open_${nowTs}`,
+      kind: 'saldo_inicial',
+      date: openingDate,
+      amount: openDebitSum,
+      concept: `Asiento de apertura (después de ${label})`,
+      lines: finalOpeningLines,
+      reviewStatus: 'reviewed',
+      notes: 'Saldos iniciales trasladados automáticamente del cierre de periodo',
+      createdAt: nowTs,
+    });
+  }
+
+  return {
+    accounts,
+    closedPeriodRecord,
+    newPeriodTransactions,
+    preCloseBalance,
+    postCloseBalance,
   };
 }
 
@@ -316,64 +777,6 @@ export function computeDashboardSummary(transactions, accounts, currentMonth) {
   };
 }
 
-export function round2(n) {
-  return Math.round((Number(n) + Number.EPSILON) * 100) / 100;
-}
-
-export function formatCurrency(amount) {
-  const value = Number(amount) || 0;
-  return new Intl.NumberFormat('es-MX', {
-    style: 'currency',
-    currency: 'MXN',
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(value);
-}
-
-export function getTodayISO() {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
-
-export function getCurrentMonthISO() {
-  return getTodayISO().slice(0, 7);
-}
-
-/**
- * Utilidades de fecha local (evita desfases de zona horaria con YYYY-MM-DD).
- */
-export function parseLocalDate(iso) {
-  const [y, m, d] = String(iso || getTodayISO()).split('-').map(Number);
-  return new Date(y, (m || 1) - 1, d || 1);
-}
-
-export function formatLocalDateISO(date) {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
-
-export function addDaysISO(iso, days) {
-  const dt = parseLocalDate(iso);
-  dt.setDate(dt.getDate() + days);
-  return formatLocalDateISO(dt);
-}
-
-/**
- * Devuelve el lunes (inicio de semana) en formato YYYY-MM-DD para cualquier fecha dada.
- */
-export function getWeekStartISO(iso = getTodayISO()) {
-  const dt = parseLocalDate(iso);
-  const day = dt.getDay(); // 0=dom, 1=lun, ..., 6=sáb
-  const diffToMonday = day === 0 ? -6 : 1 - day;
-  dt.setDate(dt.getDate() + diffToMonday);
-  return formatLocalDateISO(dt);
-}
-
 /**
  * Genera el reporte semanal completo y el análisis financiero automático (lunes a domingo).
  */
@@ -388,7 +791,6 @@ export function computeWeeklyReport(transactions, accounts, weekStartISO = getWe
   const isCurrentWeek = weekStartISO === currentWeekStartISO;
   const isFutureWeek = weekStartISO > currentWeekStartISO;
 
-  // Días transcurridos para promedio diario realista
   let elapsedDays = 7;
   if (isCurrentWeek) {
     const startDt = parseLocalDate(weekStartISO);
@@ -420,27 +822,39 @@ export function computeWeeklyReport(transactions, accounts, weekStartISO = getWe
       transferencia: 0,
       pago_deuda: 0,
       saldo_inicial: 0,
+      poliza: 0,
     };
 
     for (const tx of list) {
-      const amt = Number(tx.amount) || 0;
-      if (amt <= 0) continue;
+      const lines = getTransactionLines(tx);
+      if (lines.length === 0) continue;
       if (countByKind[tx.kind] !== undefined) countByKind[tx.kind] += 1;
 
-      if (tx.kind === 'ingreso') {
-        income += amt;
-      } else if (tx.kind === 'gasto') {
-        expenses += amt;
-        const payAcc = accountMap.get(tx.creditAccountId);
-        if (payAcc?.type === 'pasivo') creditCardExpenses += amt;
-        else cashOrBankExpenses += amt;
-      } else if (tx.kind === 'transferencia') {
-        transfers += amt;
-      } else if (tx.kind === 'pago_deuda') {
-        debtPayments += amt;
-      } else if (tx.kind === 'saldo_inicial') {
-        initialEntries += amt;
+      const txExpenseLines = lines.filter((l) => l.side === 'debit' && accountMap.get(l.accountId)?.type === 'gastos');
+      const txIncomeLines = lines.filter((l) => l.side === 'credit' && accountMap.get(l.accountId)?.type === 'ingresos');
+      const txPassiveCredits = lines.filter((l) => l.side === 'credit' && accountMap.get(l.accountId)?.type === 'pasivo');
+      const txPassiveDebits = lines.filter((l) => l.side === 'debit' && accountMap.get(l.accountId)?.type === 'pasivo');
+
+      const expSum = txExpenseLines.reduce((s, l) => s + l.amount, 0);
+      const incSum = txIncomeLines.reduce((s, l) => s + l.amount, 0);
+
+      if (expSum > 0) {
+        expenses += expSum;
+        const passCreditSum = txPassiveCredits.reduce((s, l) => s + l.amount, 0);
+        if (passCreditSum > 0) {
+          creditCardExpenses += Math.min(expSum, passCreditSum);
+          cashOrBankExpenses += Math.max(0, expSum - passCreditSum);
+        } else {
+          cashOrBankExpenses += expSum;
+        }
       }
+      if (incSum > 0) income += incSum;
+
+      if (tx.kind === 'transferencia') transfers += getTransactionTotalAmount(tx);
+      if (tx.kind === 'pago_deuda' || (expSum === 0 && txPassiveDebits.length > 0)) {
+        debtPayments += txPassiveDebits.reduce((s, l) => s + l.amount, 0);
+      }
+      if (tx.kind === 'saldo_inicial') initialEntries += getTransactionTotalAmount(tx);
     }
 
     return {
@@ -471,7 +885,6 @@ export function computeWeeklyReport(transactions, accounts, weekStartISO = getWe
 
   const avgDailyExpense = round2(current.expenses / elapsedDays);
 
-  // Desglose diario (Lunes a Domingo)
   const dayNames = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
   const dayFullNames = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'];
   const daily = dayNames.map((shortLabel, idx) => {
@@ -488,84 +901,77 @@ export function computeWeeklyReport(transactions, accounts, weekStartISO = getWe
   });
   const dailyMap = new Map(daily.map((d) => [d.date, d]));
 
-  // Desglose por categoría de gasto, fuente de ingreso y medio de pago
   const expenseCatMap = new Map();
   const incomeCatMap = new Map();
   const paymentMethodMap = new Map();
 
   let largestExpense = null;
-  const smallExpenses = []; // Gasto hormiga (<= $150 MXN)
+  const smallExpenses = [];
 
   for (const tx of weekTxs) {
-    const amt = Number(tx.amount) || 0;
-    if (amt <= 0) continue;
+    const lines = getTransactionLines(tx);
+    if (lines.length === 0) continue;
     const dayBucket = dailyMap.get(tx.date);
     if (dayBucket) dayBucket.count += 1;
 
-    if (tx.kind === 'gasto') {
-      if (dayBucket) dayBucket.expenses = round2(dayBucket.expenses + amt);
+    const expLines = lines.filter((l) => l.side === 'debit' && accountMap.get(l.accountId)?.type === 'gastos');
+    const incLines = lines.filter((l) => l.side === 'credit' && accountMap.get(l.accountId)?.type === 'ingresos');
 
-      if (!largestExpense || amt > Number(largestExpense.amount)) {
-        largestExpense = tx;
+    if (expLines.length > 0) {
+      const txExpTotal = round2(expLines.reduce((s, l) => s + l.amount, 0));
+      if (dayBucket) dayBucket.expenses = round2(dayBucket.expenses + txExpTotal);
+      if (!largestExpense || txExpTotal > Number(largestExpense.amount)) {
+        largestExpense = { ...tx, amount: txExpTotal };
       }
-      if (amt <= 150) {
-        smallExpenses.push(tx);
+      if (txExpTotal <= 150) smallExpenses.push({ ...tx, amount: txExpTotal });
+
+      for (const l of expLines) {
+        const catAcc = accountMap.get(l.accountId) || { id: l.accountId, name: 'Otros gastos', icon: '📦', type: 'gastos' };
+        const existingCat = expenseCatMap.get(catAcc.id) || { account: catAcc, total: 0, count: 0 };
+        existingCat.total = round2(existingCat.total + l.amount);
+        existingCat.count += 1;
+        expenseCatMap.set(catAcc.id, existingCat);
       }
 
-      const catAcc = accountMap.get(tx.debitAccountId) || { id: tx.debitAccountId, name: 'Otros gastos', icon: '📦', type: 'gastos' };
-      const existingCat = expenseCatMap.get(catAcc.id) || { account: catAcc, total: 0, count: 0 };
-      existingCat.total = round2(existingCat.total + amt);
-      existingCat.count += 1;
-      expenseCatMap.set(catAcc.id, existingCat);
+      const payLines = lines.filter((l) => l.side === 'credit' && ['activo', 'pasivo'].includes(accountMap.get(l.accountId)?.type));
+      for (const pl of payLines) {
+        const payAcc = accountMap.get(pl.accountId);
+        const existingPay = paymentMethodMap.get(payAcc.id) || { account: payAcc, total: 0, count: 0 };
+        existingPay.total = round2(existingPay.total + pl.amount);
+        existingPay.count += 1;
+        paymentMethodMap.set(payAcc.id, existingPay);
+      }
+    }
 
-      const payAcc = accountMap.get(tx.creditAccountId) || { id: tx.creditAccountId, name: 'Otra cuenta', icon: '💳', type: 'activo' };
-      const existingPay = paymentMethodMap.get(payAcc.id) || { account: payAcc, total: 0, count: 0 };
-      existingPay.total = round2(existingPay.total + amt);
-      existingPay.count += 1;
-      paymentMethodMap.set(payAcc.id, existingPay);
-    } else if (tx.kind === 'ingreso') {
-      if (dayBucket) dayBucket.income = round2(dayBucket.income + amt);
+    if (incLines.length > 0) {
+      const txIncTotal = round2(incLines.reduce((s, l) => s + l.amount, 0));
+      if (dayBucket) dayBucket.income = round2(dayBucket.income + txIncTotal);
 
-      const srcAcc = accountMap.get(tx.creditAccountId) || { id: tx.creditAccountId, name: 'Otros ingresos', icon: '✨', type: 'ingresos' };
-      const existingSrc = incomeCatMap.get(srcAcc.id) || { account: srcAcc, total: 0, count: 0 };
-      existingSrc.total = round2(existingSrc.total + amt);
-      existingSrc.count += 1;
-      incomeCatMap.set(srcAcc.id, existingSrc);
+      for (const l of incLines) {
+        const srcAcc = accountMap.get(l.accountId) || { id: l.accountId, name: 'Otros ingresos', icon: '✨', type: 'ingresos' };
+        const existingSrc = incomeCatMap.get(srcAcc.id) || { account: srcAcc, total: 0, count: 0 };
+        existingSrc.total = round2(existingSrc.total + l.amount);
+        existingSrc.count += 1;
+        incomeCatMap.set(srcAcc.id, existingSrc);
+      }
     }
   }
 
-  const maxDailyValue = Math.max(
-    ...daily.map((d) => Math.max(d.expenses, d.income)),
-    0
-  );
-
-  const peakExpenseDay = daily.reduce(
-    (best, d) => (d.expenses > (best?.expenses || 0) ? d : best),
-    null
-  );
+  const maxDailyValue = Math.max(...daily.map((d) => Math.max(d.expenses, d.income)), 0);
+  const peakExpenseDay = daily.reduce((best, d) => (d.expenses > (best?.expenses || 0) ? d : best), null);
 
   const expenseCategories = [...expenseCatMap.values()]
     .sort((a, b) => b.total - a.total)
-    .map((item) => ({
-      ...item,
-      pct: current.expenses > 0 ? Math.round((item.total / current.expenses) * 100) : 0,
-    }));
+    .map((item) => ({ ...item, pct: current.expenses > 0 ? Math.round((item.total / current.expenses) * 100) : 0 }));
 
   const incomeCategories = [...incomeCatMap.values()]
     .sort((a, b) => b.total - a.total)
-    .map((item) => ({
-      ...item,
-      pct: current.income > 0 ? Math.round((item.total / current.income) * 100) : 0,
-    }));
+    .map((item) => ({ ...item, pct: current.income > 0 ? Math.round((item.total / current.income) * 100) : 0 }));
 
   const paymentMethods = [...paymentMethodMap.values()]
     .sort((a, b) => b.total - a.total)
-    .map((item) => ({
-      ...item,
-      pct: current.expenses > 0 ? Math.round((item.total / current.expenses) * 100) : 0,
-    }));
+    .map((item) => ({ ...item, pct: current.expenses > 0 ? Math.round((item.total / current.expenses) * 100) : 0 }));
 
-  // Saldo global actual de Por Cobrar y Deudas para alertas contextuales
   const { tAccounts: allLedger } = buildTAccounts(transactions, accounts, 'all');
   const receivableBalance = round2(
     allLedger
@@ -578,9 +984,7 @@ export function computeWeeklyReport(transactions, accounts, weekStartISO = getWe
       .reduce((sum, t) => sum + Math.max(0, t.balanceSigned), 0)
   );
 
-  // Motor de análisis e insights automáticos
   const insights = [];
-
   if (weekTxs.length === 0) {
     insights.push({
       tone: 'info',
@@ -589,7 +993,6 @@ export function computeWeeklyReport(transactions, accounts, weekStartISO = getWe
       text: 'Aún no hay registros en esta semana. Cuando captures tus gastos, ingresos o transferencias, aquí aparecerá tu análisis automático.',
     });
   } else {
-    // 1. Balance y tasa de ahorro
     if (current.income > 0) {
       if (current.net >= 0) {
         insights.push({
@@ -604,7 +1007,7 @@ export function computeWeeklyReport(transactions, accounts, weekStartISO = getWe
         insights.push({
           tone: 'warn',
           icon: '⚠️',
-          title: `Gastos por encima de ingresos`,
+          title: 'Gastos por encima de ingresos',
           text: `Gastaste ${formatCurrency(Math.abs(current.net))} más de lo que ingresó esta semana (${formatCurrency(current.expenses)} vs ${formatCurrency(current.income)}).`,
         });
       }
@@ -617,7 +1020,6 @@ export function computeWeeklyReport(transactions, accounts, weekStartISO = getWe
       });
     }
 
-    // 2. Comparativa vs semana anterior
     const expDiff = round2(current.expenses - previous.expenses);
     const expPct = calcDeltaPct(current.expenses, previous.expenses);
     if (previous.expenses > 0 && current.expenses > 0) {
@@ -635,17 +1037,9 @@ export function computeWeeklyReport(transactions, accounts, weekStartISO = getWe
           title: `Tus gastos subieron ${expPct}% vs la semana pasada`,
           text: `Son ${formatCurrency(expDiff)} más que la semana anterior (${formatCurrency(previous.expenses)}).`,
         });
-      } else {
-        insights.push({
-          tone: 'info',
-          icon: '➖',
-          title: 'Gasto idéntico a la semana pasada',
-          text: `Mantuviste exactamente el mismo nivel de gasto (${formatCurrency(current.expenses)}).`,
-        });
       }
     }
 
-    // 3. Principal categoría de gasto
     if (expenseCategories.length > 0) {
       const top = expenseCategories[0];
       insights.push({
@@ -656,8 +1050,7 @@ export function computeWeeklyReport(transactions, accounts, weekStartISO = getWe
       });
     }
 
-    // 4. Día pico de gasto
-    if (peakExpenseDay && peakExpenseDay.expenses > 0 && current.countByKind.gasto > 1) {
+    if (peakExpenseDay && peakExpenseDay.expenses > 0 && current.expenses > peakExpenseDay.expenses) {
       const dayPct = Math.round((peakExpenseDay.expenses / current.expenses) * 100);
       insights.push({
         tone: 'info',
@@ -667,7 +1060,6 @@ export function computeWeeklyReport(transactions, accounts, weekStartISO = getWe
       });
     }
 
-    // 5. Detector de gasto hormiga (3+ gastos <= $150 MXN)
     if (smallExpenses.length >= 3) {
       const smallSum = round2(smallExpenses.reduce((s, t) => s + Number(t.amount), 0));
       const smallPct = current.expenses > 0 ? Math.round((smallSum / current.expenses) * 100) : 0;
@@ -679,7 +1071,6 @@ export function computeWeeklyReport(transactions, accounts, weekStartISO = getWe
       });
     }
 
-    // 6. Uso de tarjeta de crédito / deuda
     if (current.expenses > 0 && current.creditCardExpenses > 0) {
       const tdcPct = Math.round((current.creditCardExpenses / current.expenses) * 100);
       if (tdcPct >= 50) {
@@ -687,12 +1078,11 @@ export function computeWeeklyReport(transactions, accounts, weekStartISO = getWe
           tone: 'warn',
           icon: '💳',
           title: `${tdcPct}% de tus gastos fueron a crédito`,
-          text: `Cargaste ${formatCurrency(current.creditCardExpenses)} a tarjetas o deudas esta semana. Aparta dinero para no pagar intereses en tu corte.`,
+          text: `Cargaste ${formatCurrency(current.creditCardExpenses)} a tarjetas o deudas esta semana. Aparta dinero para no pagar intereses.`,
         });
       }
     }
 
-    // 7. Pagos a deuda realizados
     if (current.debtPayments > 0) {
       insights.push({
         tone: 'good',
@@ -704,13 +1094,12 @@ export function computeWeeklyReport(transactions, accounts, weekStartISO = getWe
       });
     }
 
-    // 8. Recordatorio de cuentas por cobrar abiertas
     if (receivableBalance > 0) {
       insights.push({
         tone: 'tip',
         icon: '🤝',
         title: `Tienes ${formatCurrency(receivableBalance)} por cobrar`,
-        text: 'Recuerda dar seguimiento a ese saldo en tus Cuentas T y registrarlo como Transferencia a tu Efectivo/Banco cuando te paguen.',
+        text: 'Recuerda dar seguimiento a ese saldo en tus Cuentas T y registrarlo como Transferencia cuando te paguen.',
       });
     }
   }
@@ -748,7 +1137,7 @@ export function computeWeeklyReport(transactions, accounts, weekStartISO = getWe
 }
 
 /**
- * Datos de demostración realistas para que el usuario vea las Cuentas T llenas al instante.
+ * Datos de demostración realistas.
  */
 export function createSampleData() {
   const today = getTodayISO();
@@ -767,6 +1156,7 @@ export function createSampleData() {
       secondaryAccountId: 'acc_capital',
       debitAccountId: 'acc_banco',
       creditAccountId: 'acc_capital',
+      reviewStatus: 'reviewed',
       notes: '',
       createdAt: now - 600000,
     },
@@ -780,6 +1170,7 @@ export function createSampleData() {
       secondaryAccountId: 'acc_banco',
       debitAccountId: 'acc_banco',
       creditAccountId: 'acc_beca',
+      reviewStatus: 'reviewed',
       notes: 'Depósito mensual',
       createdAt: now - 500000,
     },
@@ -793,6 +1184,7 @@ export function createSampleData() {
       secondaryAccountId: 'acc_efectivo',
       debitAccountId: 'acc_efectivo',
       creditAccountId: 'acc_banco',
+      reviewStatus: 'pending',
       notes: '',
       createdAt: now - 400000,
     },
@@ -806,6 +1198,7 @@ export function createSampleData() {
       secondaryAccountId: 'acc_efectivo',
       debitAccountId: 'acc_comida',
       creditAccountId: 'acc_efectivo',
+      reviewStatus: 'pending',
       notes: '',
       createdAt: now - 300000,
     },
@@ -819,6 +1212,7 @@ export function createSampleData() {
       secondaryAccountId: 'acc_tdc',
       debitAccountId: 'acc_escuela',
       creditAccountId: 'acc_tdc',
+      reviewStatus: 'pending',
       notes: 'Compra con tarjeta de crédito',
       createdAt: now - 200000,
     },
@@ -832,6 +1226,7 @@ export function createSampleData() {
       secondaryAccountId: 'acc_banco',
       debitAccountId: 'acc_tdc',
       creditAccountId: 'acc_banco',
+      reviewStatus: 'pending',
       notes: '',
       createdAt: now - 100000,
     },
@@ -857,16 +1252,6 @@ export function createSampleData() {
       dueDate: today,
       completed: false,
       createdAt: now - 200000,
-    },
-    {
-      id: 'task_demo_3',
-      title: 'Apartar ahorro semanal de $300',
-      notes: 'Transferir a cuenta de ahorros',
-      category: 'Personal',
-      priority: 'media',
-      dueDate: '',
-      completed: true,
-      createdAt: now - 100000,
     },
   ];
 
