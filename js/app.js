@@ -243,8 +243,8 @@ function navigateToTab(tab) {
 
 async function maybeAutoRefreshFx() {
   const last = appState.marketSettings?.usdMxnUpdatedAt || 0;
-  const sixHours = 6 * 60 * 60 * 1000;
-  if (Date.now() - last < sixHours) return;
+  const fifteenMins = 15 * 60 * 1000;
+  if (Date.now() - last < fifteenMins) return;
   const fx = await fetchUsdMxnRate();
   if (fx && fx.rate > 0) {
     appState.marketSettings.usdMxn = fx.rate;

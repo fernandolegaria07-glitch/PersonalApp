@@ -696,9 +696,52 @@ export function executeInvestmentSale(state, {
 }
 
 /**
- * Obtiene tipo de cambio USD/MXN en vivo (sin API key, CORS habilitado).
+ * Obtiene tipo de cambio USD/MXN en vivo (interbancario primero, CORS *, sin API key).
  */
 export async function fetchUsdMxnRate() {
+  // 1. ExchangeRate-API (interbancario global preciso, CORS *)
+  try {
+    const res = await fetch('https://open.er-api.com/v6/latest/USD', {
+      signal: AbortSignal.timeout(7000),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      const rate = Number(data?.rates?.MXN);
+      if (rate > 0) return { rate: round2(rate), source: 'Interbancario (ER-API)' };
+    }
+  } catch {
+    // Fallback below
+  }
+
+  // 2. CurrencyAPI CDN (respaldo interbancario rápido, CORS *)
+  try {
+    const res = await fetch('https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/usd.json', {
+      signal: AbortSignal.timeout(7000),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      const rate = Number(data?.usd?.mxn);
+      if (rate > 0) return { rate: round2(rate), source: 'Interbancario (CDN)' };
+    }
+  } catch {
+    // Fallback below
+  }
+
+  // 3. Binance USDTMXN (tiempo real 24/7 por segundo, CORS *)
+  try {
+    const res = await fetch('https://api.binance.com/api/v3/ticker/price?symbol=USDTMXN', {
+      signal: AbortSignal.timeout(6000),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      const rate = Number(data?.price);
+      if (rate > 0) return { rate: round2(rate), source: 'Spot 24/7 (Binance)' };
+    }
+  } catch {
+    // Fallback below
+  }
+
+  // 4. Frankfurter BCE (último respaldo)
   try {
     const res = await fetch('https://api.frankfurter.app/latest?from=USD&to=MXN', {
       signal: AbortSignal.timeout(7000),
@@ -707,19 +750,6 @@ export async function fetchUsdMxnRate() {
       const data = await res.json();
       const rate = Number(data?.rates?.MXN);
       if (rate > 0) return { rate: round2(rate), source: 'Frankfurter (BCE)' };
-    }
-  } catch {
-    // Fallback below
-  }
-
-  try {
-    const res = await fetch('https://open.er-api.com/v6/latest/USD', {
-      signal: AbortSignal.timeout(7000),
-    });
-    if (res.ok) {
-      const data = await res.json();
-      const rate = Number(data?.rates?.MXN);
-      if (rate > 0) return { rate: round2(rate), source: 'ExchangeRate-API' };
     }
   } catch {
     // Offline
