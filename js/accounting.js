@@ -25,6 +25,7 @@ export const DEFAULT_ACCOUNTS = [
   { id: 'acc_ahorro', code: '103', name: 'Ahorros', type: 'activo', icon: '🐷', builtin: true },
   { id: 'acc_inversiones', code: '104', name: 'Inversiones', type: 'activo', icon: '📈', builtin: true },
   { id: 'acc_por_cobrar', code: '105', name: 'Por Cobrar', type: 'activo', icon: '🤝', builtin: true },
+  { id: 'acc_gbm_cash', code: '106', name: 'GBM+ (Disponible)', type: 'activo', icon: '💼', builtin: true },
 
   // Pasivos (2xx)
   { id: 'acc_tdc', code: '201', name: 'Tarjeta de Crédito', type: 'pasivo', icon: '💳', builtin: true },
@@ -39,6 +40,7 @@ export const DEFAULT_ACCOUNTS = [
   { id: 'acc_beca', code: '402', name: 'Beca / Apoyo', type: 'ingresos', icon: '🎓', builtin: true },
   { id: 'acc_ventas', code: '403', name: 'Ventas / Freelance', type: 'ingresos', icon: '⚡', builtin: true },
   { id: 'acc_otros_ing', code: '404', name: 'Otros Ingresos', type: 'ingresos', icon: '✨', builtin: true },
+  { id: 'acc_ganancia_inv', code: '405', name: 'Ganancia en Inversiones', type: 'ingresos', icon: '💹', builtin: true },
 
   // Gastos (5xx)
   { id: 'acc_comida', code: '501', name: 'Comida', type: 'gastos', icon: '🍔', builtin: true },
@@ -49,6 +51,8 @@ export const DEFAULT_ACCOUNTS = [
   { id: 'acc_salud', code: '506', name: 'Salud', type: 'gastos', icon: '🩺', builtin: true },
   { id: 'acc_compras', code: '507', name: 'Compras / Ropa', type: 'gastos', icon: '🛍️', builtin: true },
   { id: 'acc_otros_gas', code: '508', name: 'Otros Gastos', type: 'gastos', icon: '📦', builtin: true },
+  { id: 'acc_impuestos_inv', code: '509', name: 'Impuestos y Comisiones Inv.', type: 'gastos', icon: '🏛️', builtin: true },
+  { id: 'acc_perdida_inv', code: '510', name: 'Pérdida en Inversiones', type: 'gastos', icon: '📉', builtin: true },
 ];
 
 export const TRANSACTION_KINDS = {

@@ -15,6 +15,7 @@ export function getInitialState() {
     transactions: [],
     tasks: [],
     investments: [],
+    investmentSales: [],
     marketQuotes: {},
     marketSettings: {
       usdMxn: 20.0,
@@ -64,8 +65,16 @@ export function sanitizeState(raw) {
     ? raw.accounts.map((a) => ({ ...a }))
     : structuredClone(DEFAULT_ACCOUNTS);
 
-  // Asegurar cuentas mínimas clave
-  const requiredIds = ['acc_capital', 'acc_resultados_ant', 'acc_inversiones'];
+  // Asegurar cuentas mínimas clave (incluyendo GBM+ e impuestos/resultados de inversión)
+  const requiredIds = [
+    'acc_capital',
+    'acc_resultados_ant',
+    'acc_inversiones',
+    'acc_gbm_cash',
+    'acc_ganancia_inv',
+    'acc_impuestos_inv',
+    'acc_perdida_inv',
+  ];
   for (const reqId of requiredIds) {
     if (!accounts.some((a) => a.id === reqId)) {
       const def = defaultById.get(reqId);
@@ -97,6 +106,7 @@ export function sanitizeState(raw) {
     transactions,
     tasks: Array.isArray(raw.tasks) ? raw.tasks : [],
     investments: Array.isArray(raw.investments) ? raw.investments : [],
+    investmentSales: Array.isArray(raw.investmentSales) ? raw.investmentSales : [],
     marketQuotes: raw.marketQuotes && typeof raw.marketQuotes === 'object' ? raw.marketQuotes : {},
     marketSettings: {
       usdMxn: Number(rawSettings.usdMxn) > 0 ? Number(rawSettings.usdMxn) : 20.0,

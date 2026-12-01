@@ -2,7 +2,7 @@
  * Motor de Inversiones, Cotizaciones en Vivo y Reporte Mensual
  * Soporta: Acciones, ETFs, FIBRAs, Criptomonedas y Renta Fija (CETES / SOFIPOs).
  */
-import { round2, formatCurrency, getTodayISO, getCurrentMonthISO, parseLocalDate } from './accounting.js';
+import { round2, formatCurrency, getTodayISO, getCurrentMonthISO, parseLocalDate, buildTAccounts } from './accounting.js';
 
 export const ASSET_TYPES = {
   accion: { label: 'Acción', plural: 'Acciones', icon: '🏢', color: '#0a84ff', badgeBg: 'rgba(10, 132, 255, 0.14)' },
@@ -304,9 +304,19 @@ export function computeMonthlyInvestmentReport(
   investments = [],
   marketQuotes = {},
   marketSettings = {},
-  monthISO = getCurrentMonthISO()
+  monthISO = getCurrentMonthISO(),
+  investmentSales = []
 ) {
   const portfolio = computePortfolioSummary(investments, marketQuotes, marketSettings);
+
+  const monthSales = (investmentSales || [])
+    .filter((s) => (s.date || '').startsWith(monthISO))
+    .sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.createdAt || 0) - (a.createdAt || 0));
+  const monthRealizedProceedsMXN = round2(monthSales.reduce((sum, s) => sum + (Number(s.netProceedsMXN) || 0), 0));
+  const monthRealizedGainMXN = round2(monthSales.reduce((sum, s) => sum + (Number(s.netGainLossMXN) || 0), 0));
+  const monthTaxesAndFeesMXN = round2(monthSales.reduce((sum, s) => sum + (Number(s.taxMXN) || 0) + (Number(s.commissionMXN) || 0), 0));
+  const totalRealizedGainMXN = round2((investmentSales || []).reduce((sum, s) => sum + (Number(s.netGainLossMXN) || 0), 0));
+  const totalTaxesAndFeesMXN = round2((investmentSales || []).reduce((sum, s) => sum + (Number(s.taxMXN) || 0) + (Number(s.commissionMXN) || 0), 0));
 
   // Mes anterior (YYYY-MM)
   const [y, m] = monthISO.split('-').map(Number);
@@ -472,11 +482,211 @@ export function computeMonthlyInvestmentReport(
     investedDeltaPct,
     monthLots,
     monthAssets,
+    monthSales,
+    monthRealizedProceedsMXN,
+    monthRealizedGainMXN,
+    monthTaxesAndFeesMXN,
+    totalRealizedGainMXN,
+    totalTaxesAndFeesMXN,
     last6Months,
     max6MonthValue,
     portfolio,
     insights,
   };
+}
+
+/**
+ * Obtiene el saldo disponible actual de la cuenta [106] GBM+ (Disponible) directamente desde Cuentas T.
+ */
+export function getGbmAvailableBalance(transactions = [], accounts = []) {
+  const { tAccounts } = buildTAccounts(transactions, accounts, 'all');
+  const gbm = tAccounts.find((t) => t.account.id === 'acc_gbm_cash');
+  return round2(gbm ? gbm.balanceSigned : 0);
+}
+
+/**
+ * Obtiene el saldo actual de cualquier cuenta desde Cuentas T.
+ */
+export function getAccountBalanceFromLedger(accountId, transactions = [], accounts = []) {
+  const { tAccounts } = buildTAccounts(transactions, accounts, 'all');
+  const found = tAccounts.find((t) => t.account.id === accountId);
+  return round2(found ? found.balanceSigned : 0);
+}
+
+/**
+ * Ejecuta la venta (parcial o total) de una posición en portafolio usando método FIFO,
+ * resta impuestos (ISR) y comisiones, y genera el asiento automático en partida doble
+ * sumando el monto neto al Patrimonio Neto (en GBM+ o directo en Banco/Débito).
+ */
+export function executeInvestmentSale(state, {
+  holdingKey,
+  quantityToSell,
+  grossProceedsMXN,
+  commissionMXN = 0,
+  taxMXN = 0,
+  destinationAccountId = 'acc_gbm_cash',
+  date = getTodayISO(),
+  notes = '',
+  recordInLedger = true,
+}) {
+  const usdMxn = Number(state.marketSettings?.usdMxn) > 0 ? Number(state.marketSettings.usdMxn) : 20;
+  const investments = state.investments || [];
+  const matchingLots = investments
+    .filter((l) => `${normalizeTicker(l.ticker)}__${l.currency === 'USD' ? 'USD' : 'MXN'}__${l.assetType || 'accion'}` === holdingKey)
+    .sort((a, b) => (a.date || '').localeCompare(b.date || '') || (a.createdAt || 0) - (b.createdAt || 0));
+
+  if (matchingLots.length === 0) {
+    throw new Error('No se encontraron compras activas para este activo.');
+  }
+
+  const totalAvailQty = round2(matchingLots.reduce((s, l) => s + (Number(l.quantity) || 0), 0));
+  const qtySell = Number(quantityToSell) || 0;
+  if (qtySell <= 0 || qtySell > totalAvailQty + 0.0001) {
+    throw new Error(`Cantidad a vender inválida (disponible: ${totalAvailQty}).`);
+  }
+
+  const grossMXN = round2(Number(grossProceedsMXN) || 0);
+  const commMXN = round2(Math.max(0, Number(commissionMXN) || 0));
+  const taxAmtMXN = round2(Math.max(0, Number(taxMXN) || 0));
+  const deductionsMXN = round2(commMXN + taxAmtMXN);
+  const netProceedsMXN = round2(grossMXN - deductionsMXN);
+
+  if (grossMXN <= 0 || netProceedsMXN < 0) {
+    throw new Error('El monto neto después de impuestos y comisiones no puede ser negativo.');
+  }
+
+  // Reducir lotes FIFO y calcular costo base exacto en MXN
+  let remainingToSell = qtySell;
+  let costBasisMXN = 0;
+  const updatedLots = [];
+  const sampleLot = matchingLots[0];
+  const lotCurrency = sampleLot.currency === 'USD' ? 'USD' : 'MXN';
+  const fx = lotCurrency === 'USD' ? usdMxn : 1;
+
+  for (const lot of investments) {
+    const key = `${normalizeTicker(lot.ticker)}__${lot.currency === 'USD' ? 'USD' : 'MXN'}__${lot.assetType || 'accion'}`;
+    if (key !== holdingKey || remainingToSell <= 0.000001) {
+      updatedLots.push(lot);
+      continue;
+    }
+
+    const lotQty = Number(lot.quantity) || 0;
+    const lotInvestedNative = round2(Number(lot.totalInvested) || lotQty * (Number(lot.buyPrice) || 0));
+
+    if (lotQty <= remainingToSell + 0.000001) {
+      // Lote vendido por completo
+      costBasisMXN = round2(costBasisMXN + lotInvestedNative * fx);
+      remainingToSell = Math.max(0, remainingToSell - lotQty);
+    } else {
+      // Venta parcial del lote
+      const ratio = remainingToSell / lotQty;
+      const soldNative = round2(lotInvestedNative * ratio);
+      const leftNative = round2(lotInvestedNative - soldNative);
+      const leftQty = Number((lotQty - remainingToSell).toFixed(6));
+      costBasisMXN = round2(costBasisMXN + soldNative * fx);
+      remainingToSell = 0;
+      updatedLots.push({
+        ...lot,
+        quantity: leftQty,
+        totalInvested: leftNative,
+      });
+    }
+  }
+
+  const grossGainLossMXN = round2(grossMXN - costBasisMXN);
+  const netGainLossMXN = round2(netProceedsMXN - costBasisMXN);
+  const returnPct = costBasisMXN > 0 ? round2((netGainLossMXN / costBasisMXN) * 100) : 0;
+
+  let createdTx = null;
+  if (recordInLedger) {
+    const invBalance = getAccountBalanceFromLedger('acc_inversiones', state.transactions, state.accounts);
+    const creditInv = round2(Math.min(costBasisMXN, Math.max(0, invBalance)));
+    const creditCap = round2(Math.max(0, costBasisMXN - creditInv));
+
+    const lines = [];
+    // Cargos (Debe)
+    if (netProceedsMXN > 0) {
+      lines.push({ accountId: destinationAccountId, side: 'debit', amount: netProceedsMXN });
+    }
+    if (deductionsMXN > 0) {
+      lines.push({ accountId: 'acc_impuestos_inv', side: 'debit', amount: deductionsMXN });
+    }
+    if (grossGainLossMXN < -0.005) {
+      lines.push({ accountId: 'acc_perdida_inv', side: 'debit', amount: Math.abs(grossGainLossMXN) });
+    }
+
+    // Abonos (Haber)
+    if (creditInv > 0.005) {
+      lines.push({ accountId: 'acc_inversiones', side: 'credit', amount: creditInv });
+    }
+    if (creditCap > 0.005) {
+      lines.push({ accountId: 'acc_capital', side: 'credit', amount: creditCap });
+    }
+    if (grossGainLossMXN > 0.005) {
+      lines.push({ accountId: 'acc_ganancia_inv', side: 'credit', amount: grossGainLossMXN });
+    }
+
+    const totalDebit = round2(lines.filter((l) => l.side === 'debit').reduce((s, l) => s + l.amount, 0));
+    const totalCredit = round2(lines.filter((l) => l.side === 'credit').reduce((s, l) => s + l.amount, 0));
+    // Ajuste fino de centavo si existiera por redondeo
+    const diff = round2(totalDebit - totalCredit);
+    if (Math.abs(diff) >= 0.01 && Math.abs(diff) <= 0.05 && lines.length > 0) {
+      const targetCredit = lines.find((l) => l.side === 'credit');
+      if (targetCredit) targetCredit.amount = round2(targetCredit.amount + diff);
+    }
+
+    const txAmount = round2(lines.filter((l) => l.side === 'debit').reduce((s, l) => s + l.amount, 0));
+    createdTx = {
+      id: `tx_sale_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      kind: 'poliza',
+      date,
+      amount: txAmount,
+      concept: `Venta ${normalizeTicker(sampleLot.ticker)} (${qtySell} ${sampleLot.assetType === 'renta_fija' ? 'retiro' : 'tít.'})`,
+      debitAccountId: destinationAccountId,
+      creditAccountId: creditInv > 0 ? 'acc_inversiones' : 'acc_capital',
+      lines,
+      reviewStatus: 'pending',
+      notes: [
+        `Bruto: ${formatCurrency(grossMXN)}`,
+        taxAmtMXN > 0 ? `ISR/Imp: ${formatCurrency(taxAmtMXN)}` : '',
+        commMXN > 0 ? `Comisión: ${formatCurrency(commMXN)}` : '',
+        `Neto: ${formatCurrency(netProceedsMXN)} (${netGainLossMXN >= 0 ? '+' : ''}${formatCurrency(netGainLossMXN)})`,
+        notes,
+      ].filter(Boolean).join(' · '),
+      createdAt: Date.now(),
+    };
+  }
+
+  const saleRecord = {
+    id: `sale_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    ticker: normalizeTicker(sampleLot.ticker),
+    name: sampleLot.name || sampleLot.ticker,
+    assetType: sampleLot.assetType || 'accion',
+    currency: lotCurrency,
+    quantitySold: qtySell,
+    costBasisMXN,
+    grossProceedsMXN: grossMXN,
+    commissionMXN: commMXN,
+    taxMXN: taxAmtMXN,
+    netProceedsMXN,
+    grossGainLossMXN,
+    netGainLossMXN,
+    returnPct,
+    destinationAccountId,
+    date,
+    notes,
+    txId: createdTx?.id || null,
+    createdAt: Date.now(),
+  };
+
+  state.investments = updatedLots;
+  if (!Array.isArray(state.investmentSales)) state.investmentSales = [];
+  state.investmentSales.unshift(saleRecord);
+  if (createdTx) {
+    state.transactions.push(createdTx);
+  }
+
+  return { saleRecord, createdTx };
 }
 
 /**

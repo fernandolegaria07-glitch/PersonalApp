@@ -32,6 +32,9 @@ import {
   formatMoneyByCurrency,
   computePortfolioSummary,
   computeMonthlyInvestmentReport,
+  getGbmAvailableBalance,
+  getAccountBalanceFromLedger,
+  executeInvestmentSale,
   refreshAllMarketData,
   fetchUsdMxnRate,
 } from './investments.js';
@@ -1627,6 +1630,8 @@ function renderInvPortfolioHTML(portfolio, hasEquityApi) {
     return true;
   });
 
+  const gbmCash = getGbmAvailableBalance(appState.transactions, appState.accounts);
+  const sales = appState.investmentSales || [];
   const gainSign = portfolio.totalGainMXN >= 0 ? '+' : '';
   const pctSign = portfolio.totalReturnPct >= 0 ? '+' : '';
 
@@ -1652,6 +1657,24 @@ function renderInvPortfolioHTML(portfolio, hasEquityApi) {
       <div class="inv-fx-bar">
         <span>💱 USD/MXN: <strong class="num">$${portfolio.usdMxn.toFixed(2)}</strong></span>
         <span>${hasEquityApi ? '🟢 API Bolsa conectada' : '⚡ Cripto y FX en vivo · Bolsa opcional'}</span>
+      </div>
+    </section>
+
+    <section class="card" style="padding:13px 14px; border-left:4px solid var(--accent);">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+        <div>
+          <div style="font-size:12px; color:var(--text-secondary); font-weight:650;">💼 Disponible para comprar en GBM+</div>
+          <div class="num" style="font-size:22px; font-weight:820; margin-top:2px; color:var(--accent);">${formatCurrency(gbmCash)}</div>
+        </div>
+        <div style="display:flex; flex-direction:column; gap:5px; align-items:flex-end;">
+          <button id="btn-gbm-fund" class="btn btn-primary btn-sm" type="button" style="padding:6px 11px; font-size:12px;">
+            ${gbmCash === 0 ? '+ Saldo / Fondear GBM+' : '+ Fondear GBM+'}
+          </button>
+          <button id="btn-gbm-withdraw" class="link-btn" type="button" style="font-size:11.5px; padding:1px 4px;">🏦 Retirar a Débito</button>
+        </div>
+      </div>
+      <div style="font-size:11.5px; color:var(--text-muted); margin-top:6px;">
+        Se actualiza solo cuando transfieres a <strong>GBM+ (Disponible)</strong>, compras acciones o vendes.
       </div>
     </section>
 
@@ -1730,6 +1753,35 @@ function renderInvPortfolioHTML(portfolio, hasEquityApi) {
         </div>
       </section>
     `}
+
+    ${sales.length > 0 ? `
+      <section>
+        <div class="section-head">
+          <h2 class="section-title">💸 Ventas realizadas (${sales.length})</h2>
+          <span class="breakdown-meta">Neto después de impuestos</span>
+        </div>
+        <div class="list-stack">
+          ${sales.slice(0, 10).map((s) => {
+            const isGain = s.netGainLossMXN >= 0;
+            const destAcc = getAccount(s.destinationAccountId);
+            const fees = round2((Number(s.taxMXN) || 0) + (Number(s.commissionMXN) || 0));
+            return `
+              <div class="account-manage-item" style="flex-direction:column; align-items:stretch; gap:4px; padding:11px 13px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                  <strong>💸 ${escapeHTML(s.ticker)} · ${escapeHTML(s.name)}</strong>
+                  <strong class="num ${isGain ? 'text-green' : 'text-red'}">${isGain ? '+' : ''}${formatCurrency(s.netGainLossMXN)} (${s.returnPct >= 0 ? '+' : ''}${s.returnPct}%)</strong>
+                </div>
+                <div style="font-size:12px; color:var(--text-secondary); display:flex; justify-content:space-between; flex-wrap:wrap; gap:4px;">
+                  <span>Bruto: ${formatCurrency(s.grossProceedsMXN)}${fees > 0 ? ` · Imp/Com: -${formatCurrency(fees)}` : ''}</span>
+                  <span>Entró: <strong class="num">${formatCurrency(s.netProceedsMXN)}</strong> → ${escapeHTML(destAcc?.name || 'Cuenta')}</span>
+                </div>
+                <div style="font-size:11px; color:var(--text-muted);">${formatDateShort(s.date)} · ${s.quantitySold} tít. vendidos</div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </section>
+    ` : ''}
   `;
 }
 
@@ -1802,9 +1854,10 @@ function renderHoldingCardHTML(h) {
           <span>${h.weightPct}% del total</span>
           ${dayBadge}
         </div>
-        <div style="display:flex; gap:4px; flex:0 0 auto;">
+        <div style="display:flex; gap:4px; flex:0 0 auto; flex-wrap:wrap; justify-content:flex-end;">
           <button class="link-btn" data-quick-price="${escapeHTML(h.key)}" type="button" style="font-size:12px;">✎ ${isFixed ? 'Tasa' : 'Precio'}</button>
           <button class="link-btn" data-buy-more="${escapeHTML(h.key)}" type="button" style="font-size:12px;">+ Comprar</button>
+          <button class="link-btn text-green" data-sell-holding="${escapeHTML(h.key)}" type="button" style="font-size:12px;">💸 Vender</button>
         </div>
       </div>
     </article>
@@ -1841,8 +1894,10 @@ function renderInvMonthlyReportHTML(hasEquityApi) {
     appState.investments,
     appState.marketQuotes,
     appState.marketSettings,
-    ui.invReportMonth
+    ui.invReportMonth,
+    appState.investmentSales
   );
+  const gbmCash = getGbmAvailableBalance(appState.transactions, appState.accounts);
   const p = rep.portfolio;
   const isCurrMonth = rep.monthISO === getCurrentMonthISO();
   const mGainSign = rep.monthGainMXN >= 0 ? '+' : '';
@@ -1910,6 +1965,16 @@ function renderInvMonthlyReportHTML(hasEquityApi) {
         <div class="kpi-title">Menor desempeño</div>
         <div class="kpi-value num ${p.worstHolding && p.worstHolding.gainMXN < 0 ? 'text-red' : ''}" style="font-size:17px;">${p.worstHolding ? escapeHTML(p.worstHolding.ticker) : '—'}</div>
         <span class="delta-badge ${p.worstHolding && p.worstHolding.gainMXN < 0 ? 'delta-bad' : 'delta-neutral'}">${p.worstHolding ? `${p.worstHolding.returnPct >= 0 ? '+' : ''}${p.worstHolding.returnPct}%` : 'Sin datos'}</span>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-title">Ganancia realizada (mes)</div>
+        <div class="kpi-value num ${rep.monthRealizedGainMXN >= 0 ? 'text-green' : 'text-red'}" style="font-size:17px;">${rep.monthRealizedGainMXN >= 0 ? '+' : ''}${formatCurrency(rep.monthRealizedGainMXN)}</div>
+        <span class="delta-badge delta-neutral">Imp/Com: ${formatCurrency(rep.monthTaxesAndFeesMXN)}</span>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-title">Disponible GBM+</div>
+        <div class="kpi-value num text-accent" style="font-size:17px;">${formatCurrency(gbmCash)}</div>
+        <span class="delta-badge delta-neutral">Poder de compra</span>
       </div>
     </section>
 
@@ -2018,6 +2083,11 @@ function renderInvMonthlyReportHTML(hasEquityApi) {
 }
 
 function bindInvPortfolioEvents(portfolio) {
+  document.getElementById('btn-gbm-fund')?.addEventListener('click', () => {
+    const gbmCash = getGbmAvailableBalance(appState.transactions, appState.accounts);
+    openGbmCashModal(gbmCash === 0 ? 'inicial' : 'fondear');
+  });
+  document.getElementById('btn-gbm-withdraw')?.addEventListener('click', () => openGbmCashModal('retirar'));
   document.getElementById('btn-inv-add')?.addEventListener('click', () => openInvestmentModal());
   document.getElementById('btn-inv-first')?.addEventListener('click', () => openInvestmentModal());
   document.getElementById('btn-inv-refresh')?.addEventListener('click', handleRefreshMarketQuotes);
@@ -2054,6 +2124,13 @@ function bindInvPortfolioEvents(portfolio) {
     });
   });
 
+  els.main.querySelectorAll('[data-sell-holding]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const h = portfolio.holdings.find((x) => x.key === btn.dataset.sellHolding);
+      if (h) openSellInvestmentModal(h);
+    });
+  });
+
   els.main.querySelectorAll('[data-lot-id]').forEach((row) => {
     row.addEventListener('click', () => {
       const lot = appState.investments.find((l) => l.id === row.dataset.lotId);
@@ -2067,7 +2144,8 @@ function bindInvMonthlyReportEvents() {
     appState.investments,
     appState.marketQuotes,
     appState.marketSettings,
-    ui.invReportMonth
+    ui.invReportMonth,
+    appState.investmentSales
   );
 
   document.getElementById('inv-month-prev')?.addEventListener('click', () => {
@@ -2246,17 +2324,28 @@ function openInvestmentModal(existingLot = null, prefill = null) {
 
         ${!isEdit && activosPago.length > 0 ? `
           <label class="checkbox-row">
-            <input id="inv-sync-ledger" type="checkbox" />
+            <input id="inv-sync-ledger" type="checkbox" checked />
             <span>
-              <strong>Registrar también en mis Cuentas T</strong><br>
-              <small style="color:var(--text-secondary);">Crea una transferencia de tu cuenta hacia 📈 Inversiones (en MXN).</small>
+              <strong>Descontar automáticamente de mi cuenta</strong><br>
+              <small style="color:var(--text-secondary);">Resta el monto de tu <strong>GBM+ (Disponible)</strong> o Banco y lo pasa a 📈 Inversiones.</small>
             </span>
           </label>
-          <div id="inv-source-wrap" class="form-group hidden">
-            <label class="form-label" for="inv-source-acc">Cuenta de donde salió el dinero</label>
-            <select id="inv-source-acc" class="select">
-              ${activosPago.map((a) => `<option value="${a.id}">${a.icon} ${escapeHTML(a.name)}</option>`).join('')}
-            </select>
+          <div id="inv-source-wrap">
+            <div class="form-row">
+              <div class="form-group">
+                <label class="form-label" for="inv-source-acc">Cuenta origen</label>
+                <select id="inv-source-acc" class="select">
+                  ${[...activosPago].sort((a, b) => (a.id === 'acc_gbm_cash' ? -1 : b.id === 'acc_gbm_cash' ? 1 : 0)).map((a) => {
+                    const bal = getAccountBalanceFromLedger(a.id, appState.transactions, appState.accounts);
+                    return `<option value="${a.id}" ${a.id === 'acc_gbm_cash' ? 'selected' : ''}>${a.icon} ${escapeHTML(a.name)} (${formatCurrency(bal)})</option>`;
+                  }).join('')}
+                </select>
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="inv-buy-comm">Comisión compra (MXN)</label>
+                <input id="inv-buy-comm" class="input num" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00" value="0" />
+              </div>
+            </div>
           </div>
         ` : ''}
 
@@ -2386,22 +2475,37 @@ function openInvestmentModal(existingLot = null, prefill = null) {
       } else {
         appState.investments.push(payload);
 
-        // Opcional: registrar transferencia en Cuentas T
+        // Registrar compra descontando de GBM+ (Disponible) o cuenta elegida en Cuentas T
         if (syncCheck?.checked) {
-          const sourceAccId = document.getElementById('inv-source-acc')?.value || 'acc_banco';
+          const sourceAccId = document.getElementById('inv-source-acc')?.value || 'acc_gbm_cash';
+          const buyCommMXN = round2(Math.max(0, Number(document.getElementById('inv-buy-comm')?.value) || 0));
           const usdMxn = Number(appState.marketSettings?.usdMxn) || 20;
           const amountMXN = currency === 'USD' ? round2(totalInvested * usdMxn) : totalInvested;
+          const totalOutMXN = round2(amountMXN + buyCommMXN);
+
+          const lines = [
+            { accountId: 'acc_inversiones', side: 'debit', amount: amountMXN },
+            ...(buyCommMXN > 0 ? [{ accountId: 'acc_impuestos_inv', side: 'debit', amount: buyCommMXN }] : []),
+            { accountId: sourceAccId, side: 'credit', amount: totalOutMXN },
+          ];
+
           appState.transactions.push({
             id: `tx_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-            kind: 'transferencia',
+            kind: buyCommMXN > 0 ? 'poliza' : 'transferencia',
             date,
-            amount: amountMXN,
-            concept: `Inversión ${ticker} (${name})`,
+            amount: totalOutMXN,
+            concept: `Compra ${ticker} (${name})`,
             primaryAccountId: sourceAccId,
             secondaryAccountId: 'acc_inversiones',
             debitAccountId: 'acc_inversiones',
             creditAccountId: sourceAccId,
-            notes: currency === 'USD' ? `${formatMoneyByCurrency(totalInvested, 'USD')} @ $${usdMxn.toFixed(2)}` : notes,
+            lines,
+            reviewStatus: 'pending',
+            notes: [
+              currency === 'USD' ? `${formatMoneyByCurrency(totalInvested, 'USD')} @ $${usdMxn.toFixed(2)}` : '',
+              buyCommMXN > 0 ? `Comisión: ${formatCurrency(buyCommMXN)}` : '',
+              notes,
+            ].filter(Boolean).join(' · '),
             createdAt: Date.now(),
           });
         }
@@ -2421,6 +2525,336 @@ function openInvestmentModal(existingLot = null, prefill = null) {
 
   openModal();
   renderForm();
+}
+
+function openGbmCashModal(initialMode = 'fondear') {
+  let mode = initialMode; // 'fondear' | 'inicial' | 'retirar'
+  const otherActivos = appState.accounts.filter((a) => a.type === 'activo' && a.id !== 'acc_gbm_cash' && a.id !== 'acc_inversiones');
+
+  const draw = () => {
+    const gbmBal = getGbmAvailableBalance(appState.transactions, appState.accounts);
+    const defaultBankId = otherActivos.find((a) => a.id === 'acc_banco')?.id || otherActivos[0]?.id || '';
+
+    els.modalSheet.innerHTML = `
+      <div class="sheet-handle"></div>
+      <div class="sheet-header">
+        <h2 class="sheet-title">💼 Efectivo en GBM+</h2>
+        <button class="sheet-close" id="close-modal" type="button">✕</button>
+      </div>
+
+      <div class="segmented" style="margin-bottom:14px;">
+        <button class="seg-btn ${mode === 'fondear' ? 'active' : ''}" data-gbmmode="fondear" type="button">Fondear</button>
+        <button class="seg-btn ${mode === 'inicial' ? 'active' : ''}" data-gbmmode="inicial" type="button">Saldo inicial</button>
+        <button class="seg-btn ${mode === 'retirar' ? 'active' : ''}" data-gbmmode="retirar" type="button">Retirar</button>
+      </div>
+
+      <div style="font-size:12.5px; color:var(--text-secondary); margin-bottom:12px;">
+        Disponible actual en GBM+: <strong class="num text-accent">${formatCurrency(gbmBal)}</strong>
+      </div>
+
+      <form id="gbm-cash-form">
+        <div class="form-group">
+          <label class="form-label" for="gbm-amt">Monto ($ MXN)</label>
+          <input id="gbm-amt" class="input amount-input num" type="number" inputmode="decimal" step="0.01" min="0.01" required placeholder="${mode === 'inicial' ? '736.98' : '500.00'}" />
+        </div>
+
+        ${mode !== 'inicial' ? `
+          <div class="form-group">
+            <label class="form-label" for="gbm-other-acc">${mode === 'fondear' ? 'Sale de (tu tarjeta de débito / banco)' : 'Entra a (tu tarjeta de débito / banco)'}</label>
+            <select id="gbm-other-acc" class="select">
+              ${otherActivos.map((a) => {
+                const bal = getAccountBalanceFromLedger(a.id, appState.transactions, appState.accounts);
+                return `<option value="${a.id}" ${a.id === defaultBankId ? 'selected' : ''}>${a.icon} ${escapeHTML(a.name)} (${formatCurrency(bal)})</option>`;
+              }).join('')}
+            </select>
+          </div>
+        ` : `
+          <p style="font-size:12px; color:var(--text-secondary); margin:0 0 12px;">
+            Usa <strong>Saldo inicial</strong> para registrar el dinero que ya tenías disponible en GBM+ (por ejemplo $736.98) sin descontarlo de tu tarjeta de débito actual.
+          </p>
+        `}
+
+        <div class="form-group">
+          <label class="form-label" for="gbm-date">Fecha</label>
+          <input id="gbm-date" class="input" type="date" required value="${getTodayISO()}" />
+        </div>
+
+        <button class="btn btn-primary" type="submit">
+          ${mode === 'fondear' ? '💸 Transferir a GBM+' : mode === 'retirar' ? '🏦 Retirar a Banco / Débito' : '★ Registrar saldo inicial GBM+'}
+        </button>
+      </form>
+    `;
+
+    document.getElementById('close-modal').addEventListener('click', closeModal);
+    els.modalSheet.querySelectorAll('[data-gbmmode]').forEach((b) => {
+      b.addEventListener('click', () => {
+        mode = b.dataset.gbmmode;
+        draw();
+      });
+    });
+
+    document.getElementById('gbm-cash-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const amount = round2(Number(document.getElementById('gbm-amt').value) || 0);
+      const date = document.getElementById('gbm-date').value || getTodayISO();
+      if (amount <= 0) return;
+
+      let tx;
+      if (mode === 'inicial') {
+        tx = {
+          id: `tx_gbm_${Date.now()}`,
+          kind: 'saldo_inicial',
+          date,
+          amount,
+          concept: 'Saldo inicial disponible en GBM+',
+          primaryAccountId: 'acc_gbm_cash',
+          secondaryAccountId: 'acc_capital',
+          debitAccountId: 'acc_gbm_cash',
+          creditAccountId: 'acc_capital',
+          lines: [
+            { accountId: 'acc_gbm_cash', side: 'debit', amount },
+            { accountId: 'acc_capital', side: 'credit', amount },
+          ],
+          reviewStatus: 'pending',
+          notes: 'Poder de compra inicial en GBM+',
+          createdAt: Date.now(),
+        };
+      } else if (mode === 'fondear') {
+        const fromId = document.getElementById('gbm-other-acc').value;
+        tx = {
+          id: `tx_gbm_${Date.now()}`,
+          kind: 'transferencia',
+          date,
+          amount,
+          concept: 'Transferencia a GBM+ (Poder de compra)',
+          primaryAccountId: fromId,
+          secondaryAccountId: 'acc_gbm_cash',
+          debitAccountId: 'acc_gbm_cash',
+          creditAccountId: fromId,
+          lines: [
+            { accountId: 'acc_gbm_cash', side: 'debit', amount },
+            { accountId: fromId, side: 'credit', amount },
+          ],
+          reviewStatus: 'pending',
+          notes: 'Fondeo para comprar acciones/ETFs',
+          createdAt: Date.now(),
+        };
+      } else {
+        const toId = document.getElementById('gbm-other-acc').value;
+        tx = {
+          id: `tx_gbm_${Date.now()}`,
+          kind: 'transferencia',
+          date,
+          amount,
+          concept: 'Retiro de GBM+ a Banco / Débito',
+          primaryAccountId: 'acc_gbm_cash',
+          secondaryAccountId: toId,
+          debitAccountId: toId,
+          creditAccountId: 'acc_gbm_cash',
+          lines: [
+            { accountId: toId, side: 'debit', amount },
+            { accountId: 'acc_gbm_cash', side: 'credit', amount },
+          ],
+          reviewStatus: 'pending',
+          notes: 'Retiro desde cuenta GBM+',
+          createdAt: Date.now(),
+        };
+      }
+
+      appState.transactions.push(tx);
+      closeModal();
+      persistAndRender(
+        mode === 'fondear'
+          ? `+${formatCurrency(amount)} transferidos a GBM+`
+          : mode === 'retirar'
+            ? `${formatCurrency(amount)} retirados a tu cuenta`
+            : `Saldo inicial de ${formatCurrency(amount)} registrado en GBM+`
+      );
+    });
+  };
+
+  openModal();
+  draw();
+}
+
+function openSellInvestmentModal(holding) {
+  const destActivos = appState.accounts
+    .filter((a) => a.type === 'activo' && a.id !== 'acc_inversiones')
+    .sort((a, b) => (a.id === 'acc_gbm_cash' ? -1 : b.id === 'acc_gbm_cash' ? 1 : a.id === 'acc_banco' ? -1 : 0));
+
+  const defaultGross = holding.currentValueMXN;
+  const estProfit = Math.max(0, round2(defaultGross - holding.totalInvestedMXN));
+  const defaultTax = round2(estProfit * 0.10); // 10% ISR bolsa MX sugerido sobre ganancia
+
+  openModal();
+  els.modalSheet.innerHTML = `
+    <div class="sheet-handle"></div>
+    <div class="sheet-header">
+      <h2 class="sheet-title">💸 Vender ${escapeHTML(holding.ticker)}</h2>
+      <button class="sheet-close" id="close-modal" type="button">✕</button>
+    </div>
+
+    <div style="font-size:12.5px; color:var(--text-secondary); margin:0 0 12px;">
+      ${escapeHTML(holding.name)} · Disponible: <strong class="num">${holding.totalQuantity}</strong> · Invertido: <strong class="num">${formatCurrency(holding.totalInvestedMXN)}</strong>
+    </div>
+
+    <form id="sell-inv-form">
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label" for="sell-qty">Cantidad a vender</label>
+          <input id="sell-qty" class="input num" type="number" inputmode="decimal" step="any" min="0.000001" max="${holding.totalQuantity}" required value="${holding.totalQuantity}" />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="sell-gross">Venta bruta total (MXN)</label>
+          <input id="sell-gross" class="input num" type="number" inputmode="decimal" step="0.01" min="0.01" required value="${defaultGross}" />
+        </div>
+      </div>
+
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label" for="sell-tax">Impuestos / ISR (MXN)</label>
+          <input id="sell-tax" class="input num" type="number" inputmode="decimal" step="0.01" min="0" value="${defaultTax}" />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="sell-comm">Comisión broker (MXN)</label>
+          <input id="sell-comm" class="input num" type="number" inputmode="decimal" step="0.01" min="0" value="0" />
+        </div>
+      </div>
+
+      <div style="display:flex; gap:8px; margin:-4px 0 12px; flex-wrap:wrap;">
+        <button id="btn-calc-isr10" class="preset-chip" type="button">Calcular 10% ISR</button>
+        <button id="btn-calc-gbmfee" class="preset-chip" type="button">Comisión GBM (0.29%)</button>
+        <button id="btn-zero-tax" class="preset-chip" type="button">Sin impuestos ($0)</button>
+      </div>
+
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label" for="sell-dest">¿A dónde entra el dinero neto?</label>
+          <select id="sell-dest" class="select">
+            ${destActivos.map((a) => `<option value="${a.id}" ${a.id === 'acc_gbm_cash' ? 'selected' : ''}>${a.icon} ${escapeHTML(a.name)}</option>`).join('')}
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="sell-date">Fecha de venta</label>
+          <input id="sell-date" class="input" type="date" required value="${getTodayISO()}" />
+        </div>
+      </div>
+
+      <div id="sell-preview-box" class="asiento-preview"></div>
+
+      <label class="checkbox-row">
+        <input id="sell-sync-ledger" type="checkbox" checked />
+        <span>
+          <strong>Sumar neto al Patrimonio Neto y Cuentas T</strong><br>
+          <small style="color:var(--text-secondary);">Registra la ganancia/pérdida real, los impuestos pagados y deposita el dinero neto en la cuenta elegida.</small>
+        </span>
+      </label>
+
+      <div class="form-group">
+        <label class="form-label" for="sell-notes">Notas (opcional)</label>
+        <input id="sell-notes" class="input" type="text" placeholder="Ej. Venta en GBM+..." />
+      </div>
+
+      <button class="btn btn-primary" type="submit">Confirmar venta</button>
+    </form>
+  `;
+
+  const qtyInput = document.getElementById('sell-qty');
+  const grossInput = document.getElementById('sell-gross');
+  const taxInput = document.getElementById('sell-tax');
+  const commInput = document.getElementById('sell-comm');
+  const previewBox = document.getElementById('sell-preview-box');
+
+  const estimateCostForQty = (q) => {
+    if (holding.totalQuantity <= 0) return 0;
+    const ratio = Math.min(1, Math.max(0, q / holding.totalQuantity));
+    return round2(holding.totalInvestedMXN * ratio);
+  };
+
+  const updateSellPreview = () => {
+    const q = Number(qtyInput.value) || 0;
+    const gross = round2(Number(grossInput.value) || 0);
+    const tax = round2(Math.max(0, Number(taxInput.value) || 0));
+    const comm = round2(Math.max(0, Number(commInput.value) || 0));
+    const cost = estimateCostForQty(q);
+    const netCash = round2(gross - tax - comm);
+    const netGain = round2(netCash - cost);
+    const isGain = netGain >= 0;
+
+    previewBox.innerHTML = `
+      <div class="asiento-preview-title">Resumen real después de impuestos</div>
+      <div class="asiento-grid">
+        <div class="asiento-side">
+          <small>Recibes neto</small>
+          <strong class="num text-accent">${formatCurrency(netCash)}</strong>
+          <span>Bruto ${formatCurrency(gross)} − Imp/Com ${formatCurrency(tax + comm)}</span>
+        </div>
+        <div class="asiento-side">
+          <small>${isGain ? 'Ganancia neta' : 'Pérdida neta'}</small>
+          <strong class="num ${isGain ? 'text-green' : 'text-red'}">${isGain ? '+' : ''}${formatCurrency(netGain)}</strong>
+          <span>Costo invertido: ${formatCurrency(cost)}</span>
+        </div>
+      </div>
+    `;
+  };
+
+  document.getElementById('close-modal').addEventListener('click', closeModal);
+
+  qtyInput.addEventListener('input', () => {
+    const q = Number(qtyInput.value) || 0;
+    if (holding.totalQuantity > 0 && q > 0) {
+      grossInput.value = String(round2((holding.currentValueMXN / holding.totalQuantity) * q));
+    }
+    updateSellPreview();
+  });
+  grossInput.addEventListener('input', updateSellPreview);
+  taxInput.addEventListener('input', updateSellPreview);
+  commInput.addEventListener('input', updateSellPreview);
+
+  document.getElementById('btn-calc-isr10').addEventListener('click', () => {
+    const q = Number(qtyInput.value) || 0;
+    const gross = Number(grossInput.value) || 0;
+    const comm = Number(commInput.value) || 0;
+    const cost = estimateCostForQty(q);
+    const taxable = Math.max(0, gross - cost - comm);
+    taxInput.value = String(round2(taxable * 0.10));
+    updateSellPreview();
+  });
+
+  document.getElementById('btn-calc-gbmfee').addEventListener('click', () => {
+    const gross = Number(grossInput.value) || 0;
+    commInput.value = String(round2(gross * 0.0029)); // 0.25% + 16% IVA = 0.29%
+    updateSellPreview();
+  });
+
+  document.getElementById('btn-zero-tax').addEventListener('click', () => {
+    taxInput.value = '0';
+    updateSellPreview();
+  });
+
+  document.getElementById('sell-inv-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    try {
+      const { saleRecord } = executeInvestmentSale(appState, {
+        holdingKey: holding.key,
+        quantityToSell: Number(qtyInput.value),
+        grossProceedsMXN: Number(grossInput.value),
+        commissionMXN: Number(commInput.value) || 0,
+        taxMXN: Number(taxInput.value) || 0,
+        destinationAccountId: document.getElementById('sell-dest').value,
+        date: document.getElementById('sell-date').value || getTodayISO(),
+        notes: document.getElementById('sell-notes').value.trim(),
+        recordInLedger: document.getElementById('sell-sync-ledger').checked,
+      });
+      closeModal();
+      const sign = saleRecord.netGainLossMXN >= 0 ? '+' : '';
+      persistAndRender(`Venta registrada: ${formatCurrency(saleRecord.netProceedsMXN)} netos (${sign}${formatCurrency(saleRecord.netGainLossMXN)})`);
+    } catch (err) {
+      showToast(err.message || 'No se pudo registrar la venta');
+    }
+  });
+
+  updateSellPreview();
 }
 
 function openQuickPriceModal(holding) {
