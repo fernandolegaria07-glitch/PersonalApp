@@ -778,8 +778,54 @@ export function openPresetsManagerModal(ctx) {
 function renderRecurrentesSubView(container, ctx) {
   const { appState, escapeHTML } = ctx;
   const rules = appState.recurringRules || [];
+  const activeRules = rules.filter((r) => !r.paused);
+
+  const monthlyFactor = (freq) => (freq === 'semanal' ? 4 : freq === 'quincenal' ? 2 : 1);
+
+  let paymentsNominal = 0;
+  let paymentsMonthly = 0;
+  let paymentsCount = 0;
+  let incomeMonthly = 0;
+  let allActiveNominal = 0;
+  let allActiveMonthly = 0;
+
+  for (const r of activeRules) {
+    const amt = round2(Number(r.amount) || 0);
+    const mult = monthlyFactor(r.frequency);
+    const dAcc = appState.accounts.find((a) => a.id === r.debitAccountId);
+    const cAcc = appState.accounts.find((a) => a.id === r.creditAccountId);
+
+    allActiveNominal = round2(allActiveNominal + amt);
+    allActiveMonthly = round2(allActiveMonthly + amt * mult);
+
+    if (cAcc?.type === 'ingresos') {
+      incomeMonthly = round2(incomeMonthly + amt * mult);
+    } else if (dAcc?.type === 'gastos' || dAcc?.type === 'pasivo') {
+      paymentsNominal = round2(paymentsNominal + amt);
+      paymentsMonthly = round2(paymentsMonthly + amt * mult);
+      paymentsCount += 1;
+    }
+  }
 
   container.innerHTML = `
+    <section class="card hero-card" style="background: linear-gradient(140deg, #0f172a 0%, #312e81 55%, #0284c7 100%);">
+      <div class="report-hero-top">
+        <div class="hero-label">Total pagos recurrentes (al mes)</div>
+        <div class="savings-pill">${activeRules.length} ${activeRules.length === 1 ? 'activa' : 'activas'}</div>
+      </div>
+      <div class="report-hero-amount num">${formatCurrency(paymentsMonthly)}</div>
+      <div class="hero-grid">
+        <div class="hero-mini">
+          <span>Suma pagos (${paymentsCount})</span>
+          <strong class="num">${formatCurrency(paymentsNominal)}</strong>
+        </div>
+        <div class="hero-mini">
+          <span>${incomeMonthly > 0 ? 'Ingresos rec. / mes' : 'Suma general (todas)'}</span>
+          <strong class="num">${incomeMonthly > 0 ? `+${formatCurrency(incomeMonthly)}` : formatCurrency(allActiveMonthly)}</strong>
+        </div>
+      </div>
+    </section>
+
     <div class="btn-row" style="margin-top:0;">
       <button id="btn-new-rec" class="btn btn-primary btn-sm" style="flex:1" type="button">+ Nueva regla recurrente</button>
       <button id="btn-run-rec" class="btn btn-secondary btn-sm" type="button">▶ Generar vencidas</button>
