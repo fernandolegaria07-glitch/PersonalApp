@@ -4,9 +4,12 @@ import {
   resolveDoubleEntry,
   buildTAccounts,
   computeDashboardSummary,
+  computeWeeklyReport,
   formatCurrency,
   getTodayISO,
   getCurrentMonthISO,
+  getWeekStartISO,
+  addDaysISO,
   createSampleData,
 } from './accounting.js';
 import {
@@ -32,6 +35,7 @@ const ui = {
   movSearch: '',
   taskFilter: 'pendientes', // 'pendientes' | 'hoy' | 'vencidas' | 'todas' | 'completadas'
   taskCategory: 'all',
+  reportWeekStart: getWeekStartISO(),
 };
 
 const els = {
@@ -62,8 +66,17 @@ function init() {
 
 function registerServiceWorker() {
   if ('serviceWorker' in navigator) {
+    let refreshing = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (refreshing) return;
+      refreshing = true;
+      window.location.reload();
+    });
+
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('./sw.js').catch((err) => {
+      navigator.serviceWorker.register('./sw.js').then((reg) => {
+        reg.update().catch(() => {});
+      }).catch((err) => {
         console.warn('Service Worker no registrado:', err);
       });
     });
@@ -200,6 +213,7 @@ function render() {
     resumen: ['Resumen', 'Tu balance y tareas de hoy'],
     'cuentas-t': ['Cuentas T', 'Esquemas de Mayor automáticos'],
     movimientos: ['Movimientos', 'Libro diario y registro rápido'],
+    reporte: ['Reporte Semanal', 'Análisis automático de tus movimientos'],
     tareas: ['Tareas', 'Pendientes y recordatorios'],
   };
   const [title, subtitle] = titles[ui.tab] || titles.resumen;
@@ -210,6 +224,7 @@ function render() {
   if (ui.tab === 'resumen') renderResumen();
   else if (ui.tab === 'cuentas-t') renderCuentasT();
   else if (ui.tab === 'movimientos') renderMovimientos();
+  else if (ui.tab === 'reporte') renderReporte();
   else if (ui.tab === 'tareas') renderTareas();
 }
 
@@ -219,6 +234,7 @@ function render() {
 function renderResumen() {
   const currentMonth = getCurrentMonthISO();
   const summary = computeDashboardSummary(appState.transactions, appState.accounts, currentMonth);
+  const thisWeek = computeWeeklyReport(appState.transactions, appState.accounts, getWeekStartISO());
   const today = getTodayISO();
   const pendingTasks = appState.tasks
     .filter((t) => !t.completed)
@@ -279,6 +295,18 @@ function renderResumen() {
         <div class="kpi-value num text-red">-${formatCurrency(summary.monthExpenses)}</div>
       </div>
     </section>
+
+    <button id="go-reporte-banner" class="report-banner" type="button">
+      <div>
+        <div class="report-banner-title">📊 Reporte y análisis de esta semana</div>
+        <div class="report-banner-sub">
+          ${thisWeek.current.count === 0
+            ? 'Sin movimientos esta semana · Toca para ver semanas anteriores'
+            : `${thisWeek.current.count} ${thisWeek.current.count === 1 ? 'movimiento' : 'movimientos'} · Gastos ${formatCurrency(thisWeek.current.expenses)} · Balance ${thisWeek.current.net >= 0 ? '+' : ''}${formatCurrency(thisWeek.current.net)}`}
+        </div>
+      </div>
+      <span style="font-size:18px; color:var(--accent); font-weight:700;">→</span>
+    </button>
 
     ${summary.liquidAccounts.length > 0 ? `
       <section>
@@ -351,6 +379,7 @@ function renderResumen() {
   });
 
   document.getElementById('go-cuentas-t')?.addEventListener('click', () => { ui.tab = 'cuentas-t'; render(); });
+  document.getElementById('go-reporte-banner')?.addEventListener('click', () => { ui.tab = 'reporte'; render(); window.scrollTo({ top: 0, behavior: 'instant' }); });
   document.getElementById('go-tareas')?.addEventListener('click', () => { ui.tab = 'tareas'; render(); });
   document.getElementById('go-movimientos')?.addEventListener('click', () => { ui.tab = 'movimientos'; render(); });
   document.getElementById('btn-first-tx')?.addEventListener('click', () => openTransactionModal(null, 'saldo_inicial'));
@@ -716,6 +745,365 @@ function bindTxRowEvents() {
       if (tx) openTransactionModal(tx);
     });
   });
+}
+
+/* =========================================================
+   VIEW 3B: REPORTE SEMANAL Y ANÁLISIS AUTOMÁTICO
+   ========================================================= */
+function formatCompactAmount(val) {
+  const n = Number(val) || 0;
+  if (n <= 0) return '';
+  if (n >= 1000) return `$${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k`;
+  return `$${Math.round(n)}`;
+}
+
+function formatWeekRangeLabel(startISO, endISO) {
+  const startYear = startISO.slice(0, 4);
+  const endYear = endISO.slice(0, 4);
+  const startStr = formatDateShort(startISO);
+  const endStr = formatDateShort(endISO);
+  return startYear === endYear ? `${startStr} – ${endStr} ${endYear}` : `${startStr} ${startYear} – ${endStr} ${endYear}`;
+}
+
+function getWeekStatusBadge(weekStartISO) {
+  const curr = getWeekStartISO();
+  if (weekStartISO === curr) return 'Esta semana';
+  if (weekStartISO === addDaysISO(curr, -7)) return 'Semana pasada';
+  if (weekStartISO > curr) return 'Semana futura';
+  return 'Historial';
+}
+
+function buildWeeklyReportPlainText(report) {
+  const range = formatWeekRangeLabel(report.weekStartISO, report.weekEndISO);
+  const lines = [
+    `📊 REPORTE SEMANAL · BalanceT`,
+    `Semana: ${range}`,
+    ``,
+    `• Ingresos: +${formatCurrency(report.current.income)}`,
+    `• Gastos: -${formatCurrency(report.current.expenses)}`,
+    `• Balance neto: ${report.current.net >= 0 ? '+' : ''}${formatCurrency(report.current.net)}`,
+    `• Promedio diario de gasto: ${formatCurrency(report.avgDailyExpense)}`,
+    `• Movimientos totales: ${report.current.count}`,
+  ];
+
+  if (report.savingsRate !== null) {
+    lines.push(`• Tasa de ahorro: ${report.savingsRate}%`);
+  }
+  if (report.current.debtPayments > 0) {
+    lines.push(`• Pagos a deudas: ${formatCurrency(report.current.debtPayments)}`);
+  }
+
+  if (report.expenseCategories.length > 0) {
+    lines.push(``, `🏷️ Top gastos por categoría:`);
+    report.expenseCategories.slice(0, 5).forEach((cat) => {
+      lines.push(`  - ${cat.account.name}: ${formatCurrency(cat.total)} (${cat.pct}%)`);
+    });
+  }
+
+  if (report.insights.length > 0) {
+    lines.push(``, `💡 Análisis:`);
+    report.insights.forEach((ins) => {
+      lines.push(`  • ${ins.title}: ${ins.text}`);
+    });
+  }
+
+  return lines.join('\n');
+}
+
+function renderDeltaBadge(pct, diff, lowerIsBetter = false) {
+  if (pct === null) {
+    if (diff > 0) {
+      return `<span class="delta-badge delta-neutral">Sin datos sem. ant.</span>`;
+    }
+    return `<span class="delta-badge delta-neutral">Sin cambio</span>`;
+  }
+  if (pct === 0) {
+    return `<span class="delta-badge delta-neutral">0% vs sem. ant.</span>`;
+  }
+  const arrow = pct > 0 ? '▲' : '▼';
+  const isGood = lowerIsBetter ? pct < 0 : pct > 0;
+  const cls = isGood ? 'delta-good' : 'delta-bad';
+  return `<span class="delta-badge ${cls}">${arrow} ${Math.abs(pct)}% vs sem. ant.</span>`;
+}
+
+function renderReporte() {
+  const report = computeWeeklyReport(appState.transactions, appState.accounts, ui.reportWeekStart);
+  const rangeLabel = formatWeekRangeLabel(report.weekStartISO, report.weekEndISO);
+  const statusBadge = getWeekStatusBadge(report.weekStartISO);
+  const isCurrentWeek = report.isCurrentWeek;
+
+  els.main.innerHTML = `
+    <div class="week-nav">
+      <button id="week-prev" class="week-nav-btn" type="button" aria-label="Semana anterior">‹</button>
+      <div class="week-nav-center">
+        <div class="week-nav-range">${escapeHTML(rangeLabel)}</div>
+        <div class="week-nav-sub">
+          <span class="week-badge">${escapeHTML(statusBadge)}</span>
+          ${!isCurrentWeek ? `<button id="week-today" class="link-btn" style="font-size:11.5px; padding:0;" type="button">Ir a hoy</button>` : ''}
+        </div>
+      </div>
+      <button id="week-next" class="week-nav-btn" type="button" aria-label="Semana siguiente">›</button>
+    </div>
+
+    <section class="card report-hero">
+      <div class="report-hero-top">
+        <div class="hero-label">Balance neto semanal</div>
+        ${report.savingsRate !== null ? `
+          <div class="savings-pill">Ahorro: ${report.savingsRate}%</div>
+        ` : `
+          <div class="savings-pill">${report.current.count} ${report.current.count === 1 ? 'mov.' : 'movs.'}</div>
+        `}
+      </div>
+      <div class="report-hero-amount num">
+        ${report.current.net >= 0 ? '+' : ''}${formatCurrency(report.current.net)}
+      </div>
+      <div class="hero-grid">
+        <div class="hero-mini">
+          <span>Ingresos semana</span>
+          <strong class="num">+${formatCurrency(report.current.income)}</strong>
+        </div>
+        <div class="hero-mini">
+          <span>Gastos semana</span>
+          <strong class="num">-${formatCurrency(report.current.expenses)}</strong>
+        </div>
+      </div>
+    </section>
+
+    <section class="kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-title">Gastos vs sem. ant.</div>
+        <div class="kpi-value num text-red">${formatCurrency(report.current.expenses)}</div>
+        ${renderDeltaBadge(report.deltas.expensesPct, report.deltas.expensesDiff, true)}
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-title">Ingresos vs sem. ant.</div>
+        <div class="kpi-value num text-green">${formatCurrency(report.current.income)}</div>
+        ${renderDeltaBadge(report.deltas.incomePct, report.deltas.incomeDiff, false)}
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-title">Promedio diario</div>
+        <div class="kpi-value num">${formatCurrency(report.avgDailyExpense)}</div>
+        <span class="delta-badge delta-neutral">En ${report.elapsedDays} ${report.elapsedDays === 1 ? 'día' : 'días'}</span>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-title">Pagos a deuda / Transf.</div>
+        <div class="kpi-value num text-accent">${formatCurrency(report.current.debtPayments + report.current.transfers)}</div>
+        <span class="delta-badge delta-neutral">${report.current.countByKind.pago_deuda} deuda · ${report.current.countByKind.transferencia} transf.</span>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="section-head" style="margin-bottom:4px;">
+        <h2 class="section-title">Actividad día por día</h2>
+        <div class="chart-legend">
+          <span><i class="legend-dot" style="background:var(--green);"></i>Ingresos</span>
+          <span><i class="legend-dot" style="background:var(--red);"></i>Gastos</span>
+        </div>
+      </div>
+      <div class="weekly-chart">
+        ${report.daily.map((d) => {
+          const maxV = report.maxDailyValue || 1;
+          const incH = d.income > 0 ? Math.max(8, Math.round((d.income / maxV) * 100)) : 0;
+          const expH = d.expenses > 0 ? Math.max(8, Math.round((d.expenses / maxV) * 100)) : 0;
+          const isPeak = report.peakExpenseDay && report.peakExpenseDay.date === d.date && d.expenses > 0;
+          const topLabel = d.expenses > 0 ? formatCompactAmount(d.expenses) : (d.income > 0 ? formatCompactAmount(d.income) : '');
+          return `
+            <div class="chart-day ${d.isToday ? 'is-today' : ''} ${isPeak ? 'is-peak' : ''}">
+              <div class="chart-day-amt num">${topLabel || '&nbsp;'}</div>
+              <div class="chart-bars">
+                <div class="chart-bar income ${incH === 0 ? 'zero' : ''}" style="height:${incH || 4}%;" title="Ingresos ${d.fullLabel}: ${formatCurrency(d.income)}"></div>
+                <div class="chart-bar expense ${expH === 0 ? 'zero' : ''}" style="height:${expH || 4}%;" title="Gastos ${d.fullLabel}: ${formatCurrency(d.expenses)}"></div>
+              </div>
+              <div class="chart-day-label">${d.shortLabel}</div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    </section>
+
+    <section>
+      <div class="section-head">
+        <h2 class="section-title">Análisis inteligente</h2>
+        <span style="font-size:12px; color:var(--text-muted); font-weight:600;">Automático</span>
+      </div>
+      <div class="insights-stack">
+        ${report.insights.map((ins) => `
+          <article class="insight-card tone-${ins.tone}">
+            <div class="insight-icon">${ins.icon}</div>
+            <div class="insight-body">
+              <div class="insight-title">${escapeHTML(ins.title)}</div>
+              <div class="insight-text">${escapeHTML(ins.text)}</div>
+            </div>
+          </article>
+        `).join('')}
+      </div>
+    </section>
+
+    ${report.expenseCategories.length > 0 ? `
+      <section class="card">
+        <div class="section-head">
+          <h2 class="section-title">Gastos por categoría</h2>
+          <span class="num" style="font-size:13px; font-weight:750; color:var(--red);">${formatCurrency(report.current.expenses)}</span>
+        </div>
+        <div class="breakdown-list">
+          ${report.expenseCategories.map((cat) => `
+            <div class="breakdown-item">
+              <div class="breakdown-head">
+                <div class="breakdown-name">
+                  <span>${cat.account.icon}</span>
+                  <span>${escapeHTML(cat.account.name)}</span>
+                </div>
+                <div class="num" style="font-weight:750;">
+                  ${formatCurrency(cat.total)} <span class="breakdown-meta">(${cat.pct}%)</span>
+                </div>
+              </div>
+              <div class="breakdown-track">
+                <div class="breakdown-fill expense" style="width:${Math.max(4, cat.pct)}%"></div>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      </section>
+    ` : ''}
+
+    ${report.paymentMethods.length > 0 ? `
+      <section class="card">
+        <div class="section-head">
+          <h2 class="section-title">Medios de pago usados</h2>
+          <span class="breakdown-meta">${report.current.countByKind.gasto} ${report.current.countByKind.gasto === 1 ? 'gasto' : 'gastos'}</span>
+        </div>
+        <div class="breakdown-list">
+          ${report.paymentMethods.map((pm) => `
+            <div class="breakdown-item">
+              <div class="breakdown-head">
+                <div class="breakdown-name">
+                  <span>${pm.account.icon}</span>
+                  <span>${escapeHTML(pm.account.name)}</span>
+                </div>
+                <div class="num" style="font-weight:750;">
+                  ${formatCurrency(pm.total)} <span class="breakdown-meta">(${pm.pct}%)</span>
+                </div>
+              </div>
+              <div class="breakdown-track">
+                <div class="breakdown-fill payment" style="width:${Math.max(4, pm.pct)}%"></div>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      </section>
+    ` : ''}
+
+    ${report.incomeCategories.length > 0 ? `
+      <section class="card">
+        <div class="section-head">
+          <h2 class="section-title">Ingresos por origen</h2>
+          <span class="num" style="font-size:13px; font-weight:750; color:var(--green);">+${formatCurrency(report.current.income)}</span>
+        </div>
+        <div class="breakdown-list">
+          ${report.incomeCategories.map((inc) => `
+            <div class="breakdown-item">
+              <div class="breakdown-head">
+                <div class="breakdown-name">
+                  <span>${inc.account.icon}</span>
+                  <span>${escapeHTML(inc.account.name)}</span>
+                </div>
+                <div class="num" style="font-weight:750;">
+                  ${formatCurrency(inc.total)} <span class="breakdown-meta">(${inc.pct}%)</span>
+                </div>
+              </div>
+              <div class="breakdown-track">
+                <div class="breakdown-fill income" style="width:${Math.max(4, inc.pct)}%"></div>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      </section>
+    ` : ''}
+
+    <div class="btn-row" style="margin-top:0;">
+      <button id="btn-copy-report" class="btn btn-secondary btn-sm" style="flex:1" type="button">📋 Copiar reporte</button>
+      <button id="btn-share-report" class="btn btn-primary btn-sm" style="flex:1" type="button">📤 Compartir</button>
+    </div>
+
+    <section>
+      <div class="section-head">
+        <h2 class="section-title">Movimientos de la semana (${report.transactions.length})</h2>
+      </div>
+      ${report.transactions.length === 0 ? `
+        <div class="empty-state">
+          <div class="empty-icon">🗓️</div>
+          <h3 class="empty-title">Sin movimientos esta semana</h3>
+          <p class="empty-desc">Usa las flechas ‹ › arriba para revisar otras semanas o registra un movimiento nuevo con el botón +.</p>
+          <button id="btn-report-add" class="btn btn-primary btn-sm" type="button">+ Registrar movimiento</button>
+        </div>
+      ` : `
+        <div class="list-stack">
+          ${report.transactions.map((tx) => renderTxRowHTML(tx)).join('')}
+        </div>
+      `}
+    </section>
+  `;
+
+  document.getElementById('week-prev')?.addEventListener('click', () => {
+    ui.reportWeekStart = addDaysISO(ui.reportWeekStart, -7);
+    renderReporte();
+  });
+
+  document.getElementById('week-next')?.addEventListener('click', () => {
+    ui.reportWeekStart = addDaysISO(ui.reportWeekStart, 7);
+    renderReporte();
+  });
+
+  document.getElementById('week-today')?.addEventListener('click', () => {
+    ui.reportWeekStart = getWeekStartISO();
+    renderReporte();
+  });
+
+  document.getElementById('btn-report-add')?.addEventListener('click', () => openTransactionModal());
+
+  const reportText = buildWeeklyReportPlainText(report);
+
+  document.getElementById('btn-copy-report')?.addEventListener('click', async () => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(reportText);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = reportText;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      showToast('Reporte semanal copiado');
+    } catch {
+      showToast('No se pudo copiar el reporte');
+    }
+  });
+
+  document.getElementById('btn-share-report')?.addEventListener('click', async () => {
+    if (navigator.share) {
+      try {
+        await navigator.share({
+          title: `Reporte Semanal · ${rangeLabel}`,
+          text: reportText,
+        });
+        return;
+      } catch (err) {
+        if (err?.name === 'AbortError') return;
+      }
+    }
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(reportText);
+        showToast('Reporte copiado para compartir');
+      }
+    } catch {
+      showToast('No se pudo compartir');
+    }
+  });
+
+  bindTxRowEvents();
 }
 
 /* =========================================================
@@ -1217,10 +1605,13 @@ function renderSettingsContent() {
     </div>
 
     <div class="settings-group">
-      <div class="settings-group-title">Respaldo de datos (Local)</div>
+      <div class="settings-group-title">Respaldo y actualizaciones</div>
       <div class="btn-row">
         <button id="btn-export-json" class="btn btn-primary btn-sm" style="flex:1" type="button">⬇ Exportar JSON</button>
         <button id="btn-import-json" class="btn btn-secondary btn-sm" style="flex:1" type="button">⬆ Restaurar JSON</button>
+      </div>
+      <div class="btn-row" style="margin-top:8px;">
+        <button id="btn-check-update" class="btn btn-secondary btn-sm" style="flex:1" type="button">🔄 Buscar actualización de la app</button>
       </div>
     </div>
 
@@ -1306,6 +1697,23 @@ function renderSettingsContent() {
 
   document.getElementById('btn-import-json').addEventListener('click', () => {
     els.backupInput.click();
+  });
+
+  document.getElementById('btn-check-update')?.addEventListener('click', async () => {
+    try {
+      if ('serviceWorker' in navigator) {
+        const reg = await navigator.serviceWorker.getRegistration();
+        if (reg) await reg.update();
+      }
+      if ('caches' in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys.map((k) => caches.delete(k)));
+      }
+      showToast('Recargando versión más reciente...');
+      setTimeout(() => window.location.reload(), 450);
+    } catch {
+      window.location.reload();
+    }
   });
 
   document.getElementById('new-account-form').addEventListener('submit', (e) => {

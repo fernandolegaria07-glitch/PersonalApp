@@ -1117,7 +1117,7 @@ button, input, select, textarea {
   -webkit-backdrop-filter: blur(20px);
   border-top: 1px solid var(--border);
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   z-index: 30;
 }
 
@@ -1331,4 +1331,393 @@ button, input, select, textarea {
 @keyframes slideUp {
   from { transform: translateY(28px); opacity: 0.7; }
   to { transform: translateY(0); opacity: 1; }
+}
+
+/* ===================================================
+   REPORTE SEMANAL Y ANÁLISIS
+   =================================================== */
+.week-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 8px 10px;
+  box-shadow: var(--shadow-sm);
+}
+
+.week-nav-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex: 0 0 auto;
+  transition: transform 0.12s ease;
+}
+
+.week-nav-btn:active {
+  transform: scale(0.92);
+}
+
+.week-nav-center {
+  flex: 1;
+  text-align: center;
+  min-width: 0;
+}
+
+.week-nav-range {
+  font-size: 14.5px;
+  font-weight: 760;
+  letter-spacing: -0.2px;
+}
+
+.week-nav-sub {
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.week-badge {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.report-hero {
+  background: linear-gradient(140deg, #0f172a 0%, #312e81 55%, #0ea5e9 100%);
+  color: #fff;
+  border: none;
+  position: relative;
+  overflow: hidden;
+}
+
+.report-hero::after {
+  content: "";
+  position: absolute;
+  bottom: -46px;
+  right: -36px;
+  width: 150px;
+  height: 150px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08);
+  pointer-events: none;
+}
+
+.report-hero-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.report-hero-amount {
+  font-size: 31px;
+  font-weight: 820;
+  letter-spacing: -0.8px;
+  margin: 5px 0 12px;
+}
+
+.savings-pill {
+  flex: 0 0 auto;
+  background: rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.delta-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 11px;
+  font-weight: 750;
+  padding: 2px 7px;
+  border-radius: 999px;
+  margin-top: 6px;
+}
+
+.delta-good {
+  background: var(--green-soft);
+  color: var(--green);
+}
+
+.delta-bad {
+  background: var(--red-soft);
+  color: var(--red);
+}
+
+.delta-neutral {
+  background: var(--surface-2);
+  color: var(--text-secondary);
+}
+
+/* Daily Bar Chart */
+.chart-legend {
+  display: flex;
+  gap: 12px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.legend-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 4px;
+}
+
+.weekly-chart {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 6px;
+  align-items: end;
+  height: 146px;
+  padding-top: 14px;
+}
+
+.chart-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  height: 100%;
+  gap: 5px;
+}
+
+.chart-bars {
+  flex: 1;
+  width: 100%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 3px;
+  padding: 0 2px;
+  border-bottom: 1px solid var(--border);
+}
+
+.chart-bar {
+  width: 10px;
+  min-height: 3px;
+  border-radius: 5px 5px 2px 2px;
+  transition: height 0.25s ease;
+}
+
+.chart-bar.expense {
+  background: linear-gradient(180deg, #fb7185, #dc2626);
+}
+
+.chart-bar.income {
+  background: linear-gradient(180deg, #34d399, #16a34a);
+}
+
+.chart-bar.zero {
+  background: var(--border);
+  opacity: 0.5;
+}
+
+.chart-day-amt {
+  font-size: 9.5px;
+  font-weight: 700;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.chart-day-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  padding: 2px 6px;
+  border-radius: 999px;
+}
+
+.chart-day.is-today .chart-day-label {
+  background: var(--accent);
+  color: #fff;
+}
+
+.chart-day.is-peak .chart-day-amt {
+  color: var(--red);
+}
+
+/* Breakdown Rows */
+.breakdown-list {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.breakdown-item {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.breakdown-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13.5px;
+}
+
+.breakdown-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 680;
+  min-width: 0;
+}
+
+.breakdown-name span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.breakdown-meta {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.breakdown-track {
+  width: 100%;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+
+.breakdown-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.28s ease;
+}
+
+.breakdown-fill.expense {
+  background: linear-gradient(90deg, #fb7185, #ef4444);
+}
+
+.breakdown-fill.income {
+  background: linear-gradient(90deg, #34d399, #16a34a);
+}
+
+.breakdown-fill.payment {
+  background: linear-gradient(90deg, #38bdf8, #0a84ff);
+}
+
+/* Insights / Analysis Cards */
+.insights-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.insight-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  padding: 12px 13px;
+  border-radius: 15px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left-width: 4px;
+  box-shadow: var(--shadow-sm);
+}
+
+.insight-card.tone-good {
+  border-left-color: var(--green);
+}
+
+.insight-card.tone-warn {
+  border-left-color: var(--amber);
+}
+
+.insight-card.tone-info {
+  border-left-color: var(--accent);
+}
+
+.insight-card.tone-tip {
+  border-left-color: var(--purple);
+}
+
+.insight-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  display: grid;
+  place-items: center;
+  font-size: 17px;
+  flex: 0 0 auto;
+}
+
+.insight-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.insight-title {
+  font-size: 13.5px;
+  font-weight: 740;
+  line-height: 1.25;
+}
+
+.insight-text {
+  margin-top: 3px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  line-height: 1.42;
+}
+
+.report-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  background: linear-gradient(135deg, var(--accent-soft), var(--purple-soft));
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 12px 14px;
+  cursor: pointer;
+  transition: transform 0.12s ease;
+}
+
+.report-banner:active {
+  transform: scale(0.985);
+}
+
+.report-banner-title {
+  font-size: 14px;
+  font-weight: 740;
+  color: var(--text);
+}
+
+.report-banner-sub {
+  font-size: 12px;
+  color: var(--text-secondary);
+  margin-top: 2px;
 }
