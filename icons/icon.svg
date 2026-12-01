@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="50%" stop-color="#1d4ed8"/>
+      <stop offset="100%" stop-color="#0ea5e9"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <!-- Cuenta T stylized mark -->
+  <rect x="104" y="132" width="304" height="36" rx="18" fill="#ffffff"/>
+  <rect x="238" y="144" width="36" height="236" rx="18" fill="#ffffff"/>
+  <!-- Debe / Haber balance bars -->
+  <rect x="122" y="216" width="84" height="24" rx="12" fill="#38bdf8"/>
+  <rect x="122" y="264" width="62" height="24" rx="12" fill="#93c5fd" opacity="0.85"/>
+  <rect x="306" y="216" width="84" height="24" rx="12" fill="#34d399"/>
+  <rect x="306" y="264" width="68" height="24" rx="12" fill="#6ee7b7" opacity="0.85"/>
+</svg>

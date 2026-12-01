@@ -1,0 +1,22 @@
+# BalanceT · Finanzas, Cuentas T y Tareas (PWA para iPhone)
+
+Aplicación web progresiva (PWA) gratuita, permanente, 100% offline y privada para controlar finanzas personales con **Cuentas T automáticas** (partida doble) y una sección independiente de **Tareas**.
+
+## Qué incluye
+- **Resumen:** Patrimonio neto, activos disponibles, deudas, ingresos y gastos del mes, saldos por cuenta y tareas próximas.
+- **Cuentas T automáticas:** Cada gasto, ingreso, transferencia, pago de deuda o saldo inicial genera automáticamente su **Cargo (Debe)** y **Abono (Haber)**, calcula **Movimiento Deudor (MD)**, **Movimiento Acreedor (MA)**, **Saldo Deudor (SD)** / **Saldo Acreedor (SA)** y te muestra la **Balanza de Comprobación** cuadrada.
+- **Sección de Tareas:** Independiente de finanzas, con prioridades (Alta/Media/Baja), etiquetas, fechas límite, alertas de vencimiento y barra de progreso.
+- **Local + Respaldo JSON:** Todo se guarda en tu dispositivo (sin cuentas ni suscripciones) con botones para exportar y restaurar respaldos `.json`.
+
+## Probarla en tu Mac ahora mismo
+```bash
+cd mi-app-finanzas
+python3 -m http.server 8080
+```
+Luego abre `http://localhost:8080` en tu navegador (o desde tu iPhone en la misma red Wi-Fi usando `http://<IP-de-tu-Mac>:8080`).
+
+## Instalarla permanente y gratis en tu iPhone
+1. Sube la carpeta `mi-app-finanzas` gratis a **Vercel** (arrastrando la carpeta en [vercel.com](https://vercel.com) o con `npx vercel`) o a **GitHub Pages** (en un repositorio nuevo para tu app).
+2. Abre la URL `https://...` en **Safari** desde tu iPhone.
+3. Toca el botón **Compartir** (cuadro con flecha hacia arriba) → **Agregar a inicio**.
+4. ¡Listo! Quedará con su ícono en tu pantalla de inicio, se abrirá en pantalla completa como app nativa, funcionará sin internet y nunca caducará.
