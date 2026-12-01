@@ -1744,10 +1744,14 @@ function renderHoldingCardHTML(h) {
     ? `<span class="tag ${h.dayChangePct >= 0 ? 'text-green' : 'text-red'}" style="border-color:transparent; background:${h.dayChangePct >= 0 ? 'var(--green-soft)' : 'var(--red-soft)'};">Hoy ${h.dayChangePct >= 0 ? '▲' : '▼'} ${Math.abs(h.dayChangePct)}%</span>`
     : '';
 
+  const convertedNote = h.priceSource === 'live' && h.quoteOriginalPrice && h.quoteOriginalCurrency && h.quoteOriginalCurrency !== h.currency
+    ? ` (${formatMoneyByCurrency(h.quoteOriginalPrice, h.quoteOriginalCurrency)} → ${h.currency})`
+    : '';
+
   const sourceLabel = isFixed
     ? `Tasa anual ${h.annualRate}%`
     : h.priceSource === 'live'
-      ? `<span class="live-dot"></span>En vivo`
+      ? `<span class="live-dot"></span>En vivo${convertedNote}`
       : h.priceSource === 'manual'
         ? 'Precio manual'
         : 'Precio de compra';

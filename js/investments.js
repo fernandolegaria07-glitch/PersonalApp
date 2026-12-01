@@ -113,7 +113,32 @@ export function evaluateLot(lot, marketQuotes = {}, marketSettings = {}) {
   const quote = marketQuotes?.[ticker];
   const hasQuote = quote && Number(quote.price) > 0;
   const manualPrice = Number(lot.currentPrice) > 0 ? Number(lot.currentPrice) : null;
-  const currentPriceNative = hasQuote ? Number(quote.price) : (manualPrice ?? buyPrice);
+
+  // Detectar moneda real de la cotización (corrige también cachés previos de Finnhub/Cripto)
+  let quoteCurrency = currency;
+  if (hasQuote) {
+    const prov = String(quote.provider || '');
+    if ((prov === 'Finnhub' && !ticker.endsWith('.MX')) || prov === 'Binance' || prov === 'CoinGecko') {
+      quoteCurrency = 'USD';
+    } else if (quote.currency === 'USD' || quote.currency === 'MXN') {
+      quoteCurrency = quote.currency;
+    }
+  }
+
+  let currentPriceNative;
+  if (hasQuote) {
+    const rawPrice = Number(quote.price);
+    if (quoteCurrency === 'USD' && currency === 'MXN') {
+      currentPriceNative = round2(rawPrice * usdMxn);
+    } else if (quoteCurrency === 'MXN' && currency === 'USD') {
+      currentPriceNative = round2(rawPrice / usdMxn);
+    } else {
+      currentPriceNative = rawPrice;
+    }
+  } else {
+    currentPriceNative = manualPrice ?? buyPrice;
+  }
+
   const priceSource = hasQuote
     ? (quote.source || 'live')
     : (manualPrice !== null ? 'manual' : 'compra');
@@ -130,6 +155,8 @@ export function evaluateLot(lot, marketQuotes = {}, marketSettings = {}) {
     investedNative,
     investedMXN,
     currentPriceNative,
+    quoteOriginalPrice: hasQuote ? Number(quote.price) : null,
+    quoteOriginalCurrency: hasQuote ? quoteCurrency : null,
     currentValueNative,
     currentValueMXN,
     gainMXN,
@@ -165,6 +192,8 @@ export function computePortfolioSummary(investments = [], marketQuotes = {}, mar
       currentValueNative: 0,
       currentValueMXN: 0,
       currentPriceNative: lot.currentPriceNative,
+      quoteOriginalPrice: lot.quoteOriginalPrice ?? null,
+      quoteOriginalCurrency: lot.quoteOriginalCurrency ?? null,
       dayChangePct: lot.dayChangePct,
       priceSource: lot.priceSource,
       quoteUpdatedAt: lot.quoteUpdatedAt,
@@ -181,6 +210,8 @@ export function computePortfolioSummary(investments = [], marketQuotes = {}, mar
 
     if (lot.priceSource === 'live' || lot.priceSource === 'manual') {
       existing.currentPriceNative = lot.currentPriceNative;
+      existing.quoteOriginalPrice = lot.quoteOriginalPrice ?? null;
+      existing.quoteOriginalCurrency = lot.quoteOriginalCurrency ?? null;
       existing.priceSource = lot.priceSource;
       existing.dayChangePct = lot.dayChangePct;
       existing.quoteUpdatedAt = lot.quoteUpdatedAt;
@@ -550,34 +581,38 @@ async function fetchEquityQuote(ticker, currency, marketSettings = {}) {
 
   // 1. Twelve Data (excelente para EE. UU. y Bolsa Mexicana BMV)
   if (twelveDataKey) {
-    const tdSymbol = currency === 'MXN' && !clean.includes(':') && !clean.includes('.')
-      ? `${clean}:BMV`
-      : clean.replace(/\.MX$/i, ':BMV');
-    try {
-      const res = await fetch(
-        `https://api.twelvedata.com/quote?symbol=${encodeURIComponent(tdSymbol)}&apikey=${encodeURIComponent(twelveDataKey)}`,
-        { signal: AbortSignal.timeout(7000) }
-      );
-      if (res.ok) {
-        const data = await res.json();
-        const price = Number(data?.close || data?.price);
-        const changePct = Number(data?.percent_change);
-        if (price > 0) {
-          return {
-            price,
-            changePct: Number.isFinite(changePct) ? round2(changePct) : null,
-            currency: data?.currency || currency,
-            source: 'live',
-            provider: 'Twelve Data',
-          };
+    const candidates = currency === 'MXN' && !clean.includes(':') && !clean.includes('.')
+      ? [`${clean}:BMV`, clean]
+      : [clean.replace(/\.MX$/i, ':BMV')];
+
+    for (const tdSymbol of candidates) {
+      try {
+        const res = await fetch(
+          `https://api.twelvedata.com/quote?symbol=${encodeURIComponent(tdSymbol)}&apikey=${encodeURIComponent(twelveDataKey)}`,
+          { signal: AbortSignal.timeout(7000) }
+        );
+        if (res.ok) {
+          const data = await res.json();
+          const price = Number(data?.close || data?.price);
+          const changePct = Number(data?.percent_change);
+          if (price > 0) {
+            const apiCurrency = String(data?.currency || '').toUpperCase();
+            return {
+              price,
+              changePct: Number.isFinite(changePct) ? round2(changePct) : null,
+              currency: apiCurrency === 'MXN' ? 'MXN' : 'USD',
+              source: 'live',
+              provider: 'Twelve Data',
+            };
+          }
         }
+      } catch {
+        // Try next candidate
       }
-    } catch {
-      // Fallback below
     }
   }
 
-  // 2. Finnhub (60 consultas/min gratis para acciones y ETFs de EE. UU.)
+  // 2. Finnhub (60 consultas/min gratis para acciones y ETFs de EE. UU. — cotiza en USD)
   if (finnhubKey) {
     try {
       const res = await fetch(
@@ -592,7 +627,7 @@ async function fetchEquityQuote(ticker, currency, marketSettings = {}) {
           return {
             price,
             changePct: Number.isFinite(changePct) ? round2(changePct) : null,
-            currency,
+            currency: clean.endsWith('.MX') ? 'MXN' : 'USD',
             source: 'live',
             provider: 'Finnhub',
           };
