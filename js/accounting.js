@@ -738,9 +738,12 @@ export function computeDashboardSummary(transactions, accounts, currentMonth) {
   const { tAccounts: allLedger } = buildTAccounts(transactions, accounts, 'all');
   const { tAccounts: monthLedger } = buildTAccounts(transactions, accounts, currentMonth);
 
+  // Excluir cuentas de GBM+/Inversiones del Patrimonio Neto líquido en Resumen
+  const excludedFromNetWorth = new Set(['acc_gbm_cash', 'acc_inversiones']);
+
   const totalAssets = round2(
     allLedger
-      .filter((t) => t.account.type === 'activo')
+      .filter((t) => t.account.type === 'activo' && !excludedFromNetWorth.has(t.account.id))
       .reduce((acc, t) => acc + t.balanceSigned, 0)
   );
 
@@ -767,7 +770,7 @@ export function computeDashboardSummary(transactions, accounts, currentMonth) {
   const monthNet = round2(monthIncome - monthExpenses);
 
   const liquidAccounts = allLedger
-    .filter((t) => t.account.type === 'activo' || t.account.type === 'pasivo')
+    .filter((t) => (t.account.type === 'activo' && !excludedFromNetWorth.has(t.account.id)) || t.account.type === 'pasivo')
     .filter((t) => t.debits.length > 0 || t.credits.length > 0 || Math.abs(t.balanceSigned) > 0);
 
   return {

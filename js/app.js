@@ -459,6 +459,7 @@ function renderResumen() {
   const summary = computeDashboardSummary(appState.transactions, appState.accounts, currentMonth);
   const thisWeek = computeWeeklyReport(appState.transactions, appState.accounts, getWeekStartISO());
   const portfolio = computePortfolioSummary(appState.investments, appState.marketQuotes, appState.marketSettings);
+  const gbmCashSummary = getGbmAvailableBalance(appState.transactions, appState.accounts);
   const dueAlerts = getDueAndUpcomingAlerts(appState.alerts, 3);
   const today = getTodayISO();
   const pendingTasks = appState.tasks
@@ -487,7 +488,7 @@ function renderResumen() {
     ` : ''}
 
     <section class="card hero-card">
-      <div class="hero-label">Patrimonio Neto (Activos − Deudas)</div>
+      <div class="hero-label">Patrimonio Neto (sin GBM+)</div>
       <div class="hero-amount num">${formatCurrency(summary.netWorth)}</div>
       <div class="hero-grid">
         <div class="hero-mini">
@@ -545,11 +546,11 @@ function renderResumen() {
 
     <button id="go-inv-banner" class="report-banner" style="background: linear-gradient(135deg, var(--green-soft), var(--accent-soft));" type="button">
       <div>
-        <div class="report-banner-title">📈 Mis Inversiones</div>
+        <div class="report-banner-title">📈 Mis Inversiones (GBM+)</div>
         <div class="report-banner-sub">
-          ${portfolio.holdings.length === 0
+          ${portfolio.holdings.length === 0 && gbmCashSummary === 0
             ? 'Registra tus acciones, ETFs, CETES o cripto y sigue tus ganancias'
-            : `Valor: ${formatCurrency(portfolio.totalCurrentValueMXN)} · ${portfolio.totalGainMXN >= 0 ? '+' : ''}${formatCurrency(portfolio.totalGainMXN)} (${portfolio.totalReturnPct >= 0 ? '+' : ''}${portfolio.totalReturnPct}%)`}
+            : `Portafolio: ${formatCurrency(portfolio.totalCurrentValueMXN)} · Disp. GBM+: ${formatCurrency(gbmCashSummary)} · Total: ${formatCurrency(round2(portfolio.totalCurrentValueMXN + gbmCashSummary))}`}
         </div>
       </div>
       <span style="font-size:18px; color:var(--green); font-weight:700;">→</span>
@@ -1631,6 +1632,7 @@ function renderInvPortfolioHTML(portfolio, hasEquityApi) {
   });
 
   const gbmCash = getGbmAvailableBalance(appState.transactions, appState.accounts);
+  const totalEnGbm = round2(portfolio.totalCurrentValueMXN + gbmCash);
   const sales = appState.investmentSales || [];
   const gainSign = portfolio.totalGainMXN >= 0 ? '+' : '';
   const pctSign = portfolio.totalReturnPct >= 0 ? '+' : '';
@@ -1646,7 +1648,7 @@ function renderInvPortfolioHTML(portfolio, hasEquityApi) {
       <div class="report-hero-amount num">${formatCurrency(portfolio.totalCurrentValueMXN)}</div>
       <div class="hero-grid">
         <div class="hero-mini">
-          <span>Total invertido</span>
+          <span>Total invertido (suma)</span>
           <strong class="num">${formatCurrency(portfolio.totalInvestedMXN)}</strong>
         </div>
         <div class="hero-mini">
@@ -1661,9 +1663,9 @@ function renderInvPortfolioHTML(portfolio, hasEquityApi) {
     </section>
 
     <section class="card" style="padding:13px 14px; border-left:4px solid var(--accent);">
-      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
         <div>
-          <div style="font-size:12px; color:var(--text-secondary); font-weight:650;">💼 Disponible para comprar en GBM+</div>
+          <div style="font-size:12px; color:var(--text-secondary); font-weight:650;">💼 Disponible para comprar (GBM+)</div>
           <div class="num" style="font-size:22px; font-weight:820; margin-top:2px; color:var(--accent);">${formatCurrency(gbmCash)}</div>
         </div>
         <div style="display:flex; flex-direction:column; gap:5px; align-items:flex-end;">
@@ -1673,8 +1675,12 @@ function renderInvPortfolioHTML(portfolio, hasEquityApi) {
           <button id="btn-gbm-withdraw" class="link-btn" type="button" style="font-size:11.5px; padding:1px 4px;">🏦 Retirar a Débito</button>
         </div>
       </div>
-      <div style="font-size:11.5px; color:var(--text-muted); margin-top:6px;">
-        Se actualiza solo cuando transfieres a <strong>GBM+ (Disponible)</strong>, compras acciones o vendes.
+      <div style="margin-top:10px; padding-top:9px; border-top:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; gap:8px;">
+        <div>
+          <div style="font-size:12px; font-weight:700; color:var(--text);">Total en GBM+ (Portafolio + Disponible)</div>
+          <div style="font-size:11px; color:var(--text-muted);" class="num">${formatCurrency(portfolio.totalCurrentValueMXN)} + ${formatCurrency(gbmCash)}</div>
+        </div>
+        <strong class="num" style="font-size:17px; font-weight:820; color:var(--green);">${formatCurrency(totalEnGbm)}</strong>
       </div>
     </section>
 
