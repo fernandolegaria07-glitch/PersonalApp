@@ -500,8 +500,14 @@ export function computeMonthlyInvestmentReport(
  */
 export function getGbmAvailableBalance(transactions = [], accounts = []) {
   const { tAccounts } = buildTAccounts(transactions, accounts, 'all');
-  const gbm = tAccounts.find((t) => t.account.id === 'acc_gbm_cash');
-  return round2(gbm ? gbm.balanceSigned : 0);
+  const total = tAccounts
+    .filter((t) =>
+      t.account.type === 'activo' &&
+      t.account.id !== 'acc_inversiones' &&
+      (t.account.id === 'acc_gbm_cash' || String(t.account.name || '').toLowerCase().includes('gbm'))
+    )
+    .reduce((sum, t) => sum + t.balanceSigned, 0);
+  return round2(total);
 }
 
 /**

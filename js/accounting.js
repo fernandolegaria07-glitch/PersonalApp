@@ -432,6 +432,12 @@ export function checkAccountDeletionIntegrity(accountId, state) {
   };
 }
 
+export function isGbmAssetAccount(account) {
+  if (!account || account.type !== 'activo') return false;
+  if (account.id === 'acc_gbm_cash' || account.id === 'acc_inversiones') return true;
+  return String(account.name || '').toLowerCase().includes('gbm');
+}
+
 /**
  * Balance General actual (CU-32) y comprobación Activo = Pasivo + Capital.
  */
@@ -452,11 +458,16 @@ export function computeBalanceSheet(transactions, accounts) {
     .map((t) => ({ account: t.account, balance: t.balanceSigned }));
 
   const totalAssets = round2(assets.reduce((s, a) => s + a.balance, 0));
+  const gbmAssetsTotal = round2(
+    assets.filter((a) => isGbmAssetAccount(a.account)).reduce((s, a) => s + a.balance, 0)
+  );
+  const totalAssetsWithoutGbm = round2(totalAssets - gbmAssetsTotal);
   const totalLiabilities = round2(liabilities.reduce((s, l) => s + l.balance, 0));
   const totalCapitalBase = round2(equity.reduce((s, c) => s + c.balance, 0));
   const currentPeriodResult = incomeStmt.netResult;
   const totalEquity = round2(totalCapitalBase + currentPeriodResult);
   const netWorth = round2(totalAssets - totalLiabilities);
+  const netWorthWithoutGbm = round2(totalAssetsWithoutGbm - totalLiabilities);
   const pasivoMasCapital = round2(totalLiabilities + totalEquity);
   const isBalanced = Math.abs(totalAssets - pasivoMasCapital) < 0.02;
 
@@ -465,11 +476,14 @@ export function computeBalanceSheet(transactions, accounts) {
     liabilities,
     equity,
     totalAssets,
+    gbmAssetsTotal,
+    totalAssetsWithoutGbm,
     totalLiabilities,
     totalCapitalBase,
     currentPeriodResult,
     totalEquity,
     netWorth,
+    netWorthWithoutGbm,
     pasivoMasCapital,
     isBalanced,
   };
@@ -739,11 +753,9 @@ export function computeDashboardSummary(transactions, accounts, currentMonth) {
   const { tAccounts: monthLedger } = buildTAccounts(transactions, accounts, currentMonth);
 
   // Excluir cuentas de GBM+/Inversiones del Patrimonio Neto líquido en Resumen
-  const excludedFromNetWorth = new Set(['acc_gbm_cash', 'acc_inversiones']);
-
   const totalAssets = round2(
     allLedger
-      .filter((t) => t.account.type === 'activo' && !excludedFromNetWorth.has(t.account.id))
+      .filter((t) => t.account.type === 'activo' && !isGbmAssetAccount(t.account))
       .reduce((acc, t) => acc + t.balanceSigned, 0)
   );
 
@@ -770,7 +782,7 @@ export function computeDashboardSummary(transactions, accounts, currentMonth) {
   const monthNet = round2(monthIncome - monthExpenses);
 
   const liquidAccounts = allLedger
-    .filter((t) => (t.account.type === 'activo' && !excludedFromNetWorth.has(t.account.id)) || t.account.type === 'pasivo')
+    .filter((t) => (t.account.type === 'activo' && !isGbmAssetAccount(t.account)) || t.account.type === 'pasivo')
     .filter((t) => t.debits.length > 0 || t.credits.length > 0 || Math.abs(t.balanceSigned) > 0);
 
   return {

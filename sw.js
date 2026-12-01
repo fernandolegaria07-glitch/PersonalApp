@@ -1,4 +1,4 @@
-const CACHE_NAME = 'balancet-cache-v7';
+const CACHE_NAME = 'balancet-cache-v8';
 const ASSETS = [
   './',
   './index.html',

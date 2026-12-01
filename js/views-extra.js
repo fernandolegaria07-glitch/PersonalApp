@@ -1658,14 +1658,14 @@ function renderBalanceGeneralHTML(container, ctx) {
   container.innerHTML = `
     <section class="card hero-card">
       <div class="report-hero-top">
-        <div class="hero-label">Patrimonio Neto (Activos − Pasivos)</div>
+        <div class="hero-label">Patrimonio Neto (sin GBM+)</div>
         <div class="savings-pill">${bs.isBalanced ? '✅ Cuadrado' : '⚠️ Revisar'}</div>
       </div>
-      <div class="hero-amount num">${formatCurrency(bs.netWorth)}</div>
+      <div class="hero-amount num">${formatCurrency(bs.netWorthWithoutGbm)}</div>
       <div class="hero-grid">
         <div class="hero-mini">
-          <span>Total Activos (1xx)</span>
-          <strong class="num">${formatCurrency(bs.totalAssets)}</strong>
+          <span>Activos (sin GBM+)</span>
+          <strong class="num">${formatCurrency(bs.totalAssetsWithoutGbm)}</strong>
         </div>
         <div class="hero-mini">
           <span>Total Pasivos (2xx)</span>
