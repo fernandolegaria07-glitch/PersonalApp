@@ -5,6 +5,7 @@ import {
   buildTAccounts,
   computeDashboardSummary,
   computeWeeklyReport,
+  round2,
   formatCurrency,
   getTodayISO,
   getCurrentMonthISO,
@@ -19,6 +20,16 @@ import {
   exportBackupJSON,
   parseBackupJSON,
 } from './storage.js';
+import {
+  ASSET_TYPES,
+  POPULAR_ASSETS,
+  normalizeTicker,
+  formatMoneyByCurrency,
+  computePortfolioSummary,
+  computeMonthlyInvestmentReport,
+  refreshAllMarketData,
+  fetchUsdMxnRate,
+} from './investments.js';
 
 const TASK_CATEGORIES = ['Escuela', 'Finanzas', 'Personal', 'Trabajo', 'Otro'];
 
@@ -36,6 +47,10 @@ const ui = {
   taskFilter: 'pendientes', // 'pendientes' | 'hoy' | 'vencidas' | 'todas' | 'completadas'
   taskCategory: 'all',
   reportWeekStart: getWeekStartISO(),
+  invViewMode: 'portafolio', // 'portafolio' | 'reporte_mensual'
+  invTypeFilter: 'all',
+  invReportMonth: getCurrentMonthISO(),
+  invRefreshing: false,
 };
 
 const els = {
@@ -43,7 +58,14 @@ const els = {
   headerSubtitle: document.getElementById('header-subtitle'),
   main: document.getElementById('main-content'),
   fab: document.getElementById('fab-add'),
+  btnMenu: document.getElementById('btn-menu'),
   btnSettings: document.getElementById('btn-settings'),
+  drawerBackdrop: document.getElementById('drawer-backdrop'),
+  btnCloseDrawer: document.getElementById('btn-close-drawer'),
+  drawerItems: document.querySelectorAll('[data-drawer-tab]'),
+  drawerOpenSettings: document.getElementById('drawer-open-settings'),
+  drawerInvBadge: document.getElementById('drawer-inv-badge'),
+  drawerTasksBadge: document.getElementById('drawer-tasks-badge'),
   tabItems: document.querySelectorAll('.tab-item'),
   tasksBadge: document.getElementById('tasks-badge'),
   modalBackdrop: document.getElementById('modal-backdrop'),
@@ -144,18 +166,67 @@ function getAccount(id) {
   return appState.accounts.find((a) => a.id === id);
 }
 
+function openDrawer() {
+  els.drawerBackdrop?.classList.remove('hidden');
+  document.body.style.overflow = 'hidden';
+}
+
+function closeDrawer() {
+  els.drawerBackdrop?.classList.add('hidden');
+  if (els.modalBackdrop.classList.contains('hidden')) {
+    document.body.style.overflow = '';
+  }
+}
+
+function navigateToTab(tab) {
+  ui.tab = tab;
+  closeDrawer();
+  render();
+  window.scrollTo({ top: 0, behavior: 'instant' });
+  if (tab === 'inversiones') {
+    maybeAutoRefreshFx();
+  }
+}
+
+async function maybeAutoRefreshFx() {
+  const last = appState.marketSettings?.usdMxnUpdatedAt || 0;
+  const sixHours = 6 * 60 * 60 * 1000;
+  if (Date.now() - last < sixHours) return;
+  const fx = await fetchUsdMxnRate();
+  if (fx && fx.rate > 0) {
+    appState.marketSettings.usdMxn = fx.rate;
+    appState.marketSettings.usdMxnUpdatedAt = Date.now();
+    appState.marketSettings.usdMxnSource = fx.source;
+    saveState(appState);
+    if (ui.tab === 'inversiones') renderInversiones();
+  }
+}
+
 function bindGlobalEvents() {
   els.tabItems.forEach((btn) => {
-    btn.addEventListener('click', () => {
-      ui.tab = btn.dataset.tab;
-      render();
-      window.scrollTo({ top: 0, behavior: 'instant' });
-    });
+    btn.addEventListener('click', () => navigateToTab(btn.dataset.tab));
+  });
+
+  els.btnMenu?.addEventListener('click', openDrawer);
+  els.btnCloseDrawer?.addEventListener('click', closeDrawer);
+  els.drawerBackdrop?.addEventListener('click', (e) => {
+    if (e.target === els.drawerBackdrop) closeDrawer();
+  });
+
+  els.drawerItems.forEach((btn) => {
+    btn.addEventListener('click', () => navigateToTab(btn.dataset.drawerTab));
+  });
+
+  els.drawerOpenSettings?.addEventListener('click', () => {
+    closeDrawer();
+    openSettingsModal();
   });
 
   els.fab.addEventListener('click', () => {
     if (ui.tab === 'tareas') {
       openTaskModal();
+    } else if (ui.tab === 'inversiones') {
+      openInvestmentModal();
     } else {
       openTransactionModal();
     }
@@ -168,8 +239,9 @@ function bindGlobalEvents() {
   });
 
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !els.modalBackdrop.classList.contains('hidden')) {
-      closeModal();
+    if (e.key === 'Escape') {
+      if (!els.modalBackdrop.classList.contains('hidden')) closeModal();
+      else if (els.drawerBackdrop && !els.drawerBackdrop.classList.contains('hidden')) closeDrawer();
     }
   });
 
@@ -194,23 +266,43 @@ function bindGlobalEvents() {
    MAIN RENDER ROUTER
    ========================================================= */
 function render() {
-  // Update active tab bar
+  // Update active tab bar & side drawer
   els.tabItems.forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.tab === ui.tab);
   });
+  els.drawerItems.forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.drawerTab === ui.tab);
+  });
 
-  // Update pending tasks badge
+  // Update pending tasks badge & investments badge
   const pendingCount = appState.tasks.filter((t) => !t.completed).length;
   if (pendingCount > 0) {
-    els.tasksBadge.textContent = pendingCount > 99 ? '99+' : String(pendingCount);
+    const label = pendingCount > 99 ? '99+' : String(pendingCount);
+    els.tasksBadge.textContent = label;
     els.tasksBadge.classList.remove('hidden');
+    if (els.drawerTasksBadge) {
+      els.drawerTasksBadge.textContent = label;
+      els.drawerTasksBadge.classList.remove('hidden');
+    }
   } else {
     els.tasksBadge.classList.add('hidden');
+    els.drawerTasksBadge?.classList.add('hidden');
+  }
+
+  const invCount = appState.investments?.length || 0;
+  if (els.drawerInvBadge) {
+    if (invCount > 0) {
+      els.drawerInvBadge.textContent = String(invCount);
+      els.drawerInvBadge.classList.remove('hidden');
+    } else {
+      els.drawerInvBadge.classList.add('hidden');
+    }
   }
 
   // Update header
   const titles = {
     resumen: ['Resumen', 'Tu balance y tareas de hoy'],
+    inversiones: ['Inversiones', 'Portafolio, cotizaciones y reporte mensual'],
     'cuentas-t': ['Cuentas T', 'Esquemas de Mayor automáticos'],
     movimientos: ['Movimientos', 'Libro diario y registro rápido'],
     reporte: ['Reporte Semanal', 'Análisis automático de tus movimientos'],
@@ -222,6 +314,7 @@ function render() {
 
   // Render active view
   if (ui.tab === 'resumen') renderResumen();
+  else if (ui.tab === 'inversiones') renderInversiones();
   else if (ui.tab === 'cuentas-t') renderCuentasT();
   else if (ui.tab === 'movimientos') renderMovimientos();
   else if (ui.tab === 'reporte') renderReporte();
@@ -235,6 +328,7 @@ function renderResumen() {
   const currentMonth = getCurrentMonthISO();
   const summary = computeDashboardSummary(appState.transactions, appState.accounts, currentMonth);
   const thisWeek = computeWeeklyReport(appState.transactions, appState.accounts, getWeekStartISO());
+  const portfolio = computePortfolioSummary(appState.investments, appState.marketQuotes, appState.marketSettings);
   const today = getTodayISO();
   const pendingTasks = appState.tasks
     .filter((t) => !t.completed)
@@ -308,6 +402,18 @@ function renderResumen() {
       <span style="font-size:18px; color:var(--accent); font-weight:700;">→</span>
     </button>
 
+    <button id="go-inv-banner" class="report-banner" style="background: linear-gradient(135deg, var(--green-soft), var(--accent-soft));" type="button">
+      <div>
+        <div class="report-banner-title">📈 Mis Inversiones</div>
+        <div class="report-banner-sub">
+          ${portfolio.holdings.length === 0
+            ? 'Registra tus acciones, ETFs, CETES o cripto y sigue tus ganancias'
+            : `Valor: ${formatCurrency(portfolio.totalCurrentValueMXN)} · ${portfolio.totalGainMXN >= 0 ? '+' : ''}${formatCurrency(portfolio.totalGainMXN)} (${portfolio.totalReturnPct >= 0 ? '+' : ''}${portfolio.totalReturnPct}%)`}
+        </div>
+      </div>
+      <span style="font-size:18px; color:var(--green); font-weight:700;">→</span>
+    </button>
+
     ${summary.liquidAccounts.length > 0 ? `
       <section>
         <div class="section-head">
@@ -378,10 +484,11 @@ function renderResumen() {
     });
   });
 
-  document.getElementById('go-cuentas-t')?.addEventListener('click', () => { ui.tab = 'cuentas-t'; render(); });
-  document.getElementById('go-reporte-banner')?.addEventListener('click', () => { ui.tab = 'reporte'; render(); window.scrollTo({ top: 0, behavior: 'instant' }); });
-  document.getElementById('go-tareas')?.addEventListener('click', () => { ui.tab = 'tareas'; render(); });
-  document.getElementById('go-movimientos')?.addEventListener('click', () => { ui.tab = 'movimientos'; render(); });
+  document.getElementById('go-cuentas-t')?.addEventListener('click', () => navigateToTab('cuentas-t'));
+  document.getElementById('go-reporte-banner')?.addEventListener('click', () => navigateToTab('reporte'));
+  document.getElementById('go-inv-banner')?.addEventListener('click', () => navigateToTab('inversiones'));
+  document.getElementById('go-tareas')?.addEventListener('click', () => navigateToTab('tareas'));
+  document.getElementById('go-movimientos')?.addEventListener('click', () => navigateToTab('movimientos'));
   document.getElementById('btn-first-tx')?.addEventListener('click', () => openTransactionModal(null, 'saldo_inicial'));
   document.getElementById('btn-load-demo')?.addEventListener('click', loadDemoData);
 
@@ -1104,6 +1211,1028 @@ function renderReporte() {
   });
 
   bindTxRowEvents();
+}
+
+/* =========================================================
+   VIEW 5: INVERSIONES (PORTAFOLIO + REPORTE MENSUAL)
+   ========================================================= */
+function shiftMonthISO(ym, deltaMonths) {
+  const [y, m] = ym.split('-').map(Number);
+  const dt = new Date(y, (m || 1) - 1 + deltaMonths, 1);
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`;
+}
+
+function buildMonthlyInvestmentReportText(rep) {
+  const monthLabel = formatMonthLabel(rep.monthISO);
+  const p = rep.portfolio;
+  const lines = [
+    `📈 REPORTE MENSUAL DE INVERSIONES · BalanceT`,
+    `Mes: ${monthLabel}`,
+    `Tipo de cambio USD/MXN: $${p.usdMxn.toFixed(2)}`,
+    ``,
+    `• Invertido en ${monthLabel}: ${formatCurrency(rep.monthInvestedMXN)} (${rep.monthLots.length} ops.)`,
+    `• Valor actual de lo invertido ese mes: ${formatCurrency(rep.monthCurrentValueMXN)} (${rep.monthGainMXN >= 0 ? '+' : ''}${formatCurrency(rep.monthGainMXN)} / ${rep.monthReturnPct >= 0 ? '+' : ''}${rep.monthReturnPct}%)`,
+    ``,
+    `💼 PORTAFOLIO TOTAL:`,
+    `• Total invertido: ${formatCurrency(p.totalInvestedMXN)}`,
+    `• Valor actual: ${formatCurrency(p.totalCurrentValueMXN)}`,
+    `• Ganancia / Pérdida: ${p.totalGainMXN >= 0 ? '+' : ''}${formatCurrency(p.totalGainMXN)} (${p.totalReturnPct >= 0 ? '+' : ''}${p.totalReturnPct}%)`,
+  ];
+
+  if (p.holdings.length > 0) {
+    lines.push(``, `🏢 Desempeño por activo:`);
+    p.holdings.forEach((h) => {
+      const sign = h.gainMXN >= 0 ? '+' : '';
+      lines.push(`  - ${h.ticker} (${h.name}): Invertido ${formatCurrency(h.totalInvestedMXN)} → Actual ${formatCurrency(h.currentValueMXN)} (${sign}${formatCurrency(h.gainMXN)} / ${h.returnPct >= 0 ? '+' : ''}${h.returnPct}%)`);
+    });
+  }
+
+  if (rep.insights.length > 0) {
+    lines.push(``, `💡 Análisis:`);
+    rep.insights.forEach((ins) => {
+      lines.push(`  • ${ins.title}: ${ins.text}`);
+    });
+  }
+
+  return lines.join('\n');
+}
+
+async function handleRefreshMarketQuotes() {
+  if (ui.invRefreshing) return;
+  ui.invRefreshing = true;
+  renderInversiones();
+
+  try {
+    const result = await refreshAllMarketData(
+      appState.investments,
+      appState.marketQuotes,
+      appState.marketSettings
+    );
+    appState.marketQuotes = result.marketQuotes;
+    appState.marketSettings = result.marketSettings;
+    saveState(appState);
+
+    const parts = [];
+    if (result.fxUpdated) parts.push(`USD/MXN $${result.marketSettings.usdMxn.toFixed(2)}`);
+    if (result.updatedCount > 0) parts.push(`${result.updatedCount} precios en vivo`);
+
+    if (result.skippedEquitiesNeedKey > 0) {
+      showToast(
+        parts.length > 0
+          ? `${parts.join(' · ')} · Conecta API gratis para acciones/ETFs`
+          : 'Conecta tu clave gratis en ⚡ API para acciones/ETFs en vivo'
+      );
+    } else if (parts.length > 0) {
+      showToast(`Actualizado: ${parts.join(' · ')}`);
+    } else {
+      showToast('Sin conexión o sin activos por actualizar');
+    }
+  } catch {
+    showToast('No se pudieron consultar precios ahora');
+  } finally {
+    ui.invRefreshing = false;
+    if (ui.tab === 'inversiones') renderInversiones();
+  }
+}
+
+function renderInversiones() {
+  const portfolio = computePortfolioSummary(appState.investments, appState.marketQuotes, appState.marketSettings);
+  const hasEquityApi = Boolean(
+    String(appState.marketSettings?.finnhubKey || '').trim() ||
+    String(appState.marketSettings?.twelveDataKey || '').trim()
+  );
+
+  els.main.innerHTML = `
+    <div class="segmented">
+      <button class="seg-btn ${ui.invViewMode === 'portafolio' ? 'active' : ''}" data-invview="portafolio" type="button">💼 Mi Portafolio</button>
+      <button class="seg-btn ${ui.invViewMode === 'reporte_mensual' ? 'active' : ''}" data-invview="reporte_mensual" type="button">📊 Reporte Mensual</button>
+    </div>
+
+    ${ui.invViewMode === 'portafolio'
+      ? renderInvPortfolioHTML(portfolio, hasEquityApi)
+      : renderInvMonthlyReportHTML(hasEquityApi)}
+  `;
+
+  els.main.querySelectorAll('[data-invview]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      ui.invViewMode = btn.dataset.invview;
+      renderInversiones();
+    });
+  });
+
+  if (ui.invViewMode === 'portafolio') {
+    bindInvPortfolioEvents(portfolio);
+  } else {
+    bindInvMonthlyReportEvents();
+  }
+}
+
+function renderInvPortfolioHTML(portfolio, hasEquityApi) {
+  const filteredHoldings = portfolio.holdings.filter((h) => {
+    if (ui.invTypeFilter !== 'all' && h.assetType !== ui.invTypeFilter) return false;
+    return true;
+  });
+
+  const gainSign = portfolio.totalGainMXN >= 0 ? '+' : '';
+  const pctSign = portfolio.totalReturnPct >= 0 ? '+' : '';
+
+  return `
+    <section class="card inv-hero">
+      <div class="report-hero-top">
+        <div class="hero-label">Valor actual del portafolio</div>
+        <div class="savings-pill">
+          ${pctSign}${portfolio.totalReturnPct}% total
+        </div>
+      </div>
+      <div class="report-hero-amount num">${formatCurrency(portfolio.totalCurrentValueMXN)}</div>
+      <div class="hero-grid">
+        <div class="hero-mini">
+          <span>Total invertido</span>
+          <strong class="num">${formatCurrency(portfolio.totalInvestedMXN)}</strong>
+        </div>
+        <div class="hero-mini">
+          <span>${portfolio.totalGainMXN >= 0 ? 'Ganancia total' : 'Pérdida total'}</span>
+          <strong class="num">${gainSign}${formatCurrency(portfolio.totalGainMXN)}</strong>
+        </div>
+      </div>
+      <div class="inv-fx-bar">
+        <span>💱 USD/MXN: <strong class="num">$${portfolio.usdMxn.toFixed(2)}</strong></span>
+        <span>${hasEquityApi ? '🟢 API Bolsa conectada' : '⚡ Cripto y FX en vivo · Bolsa opcional'}</span>
+      </div>
+    </section>
+
+    <div class="inv-action-row">
+      <button id="btn-inv-add" class="btn btn-primary btn-sm" type="button">+ Comprar / Agregar</button>
+      <button id="btn-inv-refresh" class="btn btn-secondary btn-sm" type="button" ${ui.invRefreshing ? 'disabled' : ''}>
+        ${ui.invRefreshing ? '⏳ Consultando...' : '🔄 Precios'}
+      </button>
+      <button id="btn-inv-api" class="btn btn-secondary btn-sm" type="button" title="Configurar cotizaciones en vivo">⚡ API</button>
+    </div>
+
+    ${portfolio.holdings.length === 0 ? `
+      <div class="empty-state">
+        <div class="empty-icon">📈</div>
+        <h3 class="empty-title">Empieza tu portafolio de inversiones</h3>
+        <p class="empty-desc">Agrega acciones (AAPL, NVDA, WALMEX), ETFs (VOO, SPY, IVVPESO), FIBRAs, cripto o CETES / SOFIPOs para llevar cuánto has invertido y cuánto ganas o pierdes en tiempo real.</p>
+        <div class="btn-row">
+          <button id="btn-inv-first" class="btn btn-primary btn-sm" style="flex:1" type="button">+ Primera inversión</button>
+          <button id="btn-inv-first-api" class="btn btn-secondary btn-sm" style="flex:1" type="button">⚡ Conectar bolsa</button>
+        </div>
+      </div>
+    ` : `
+      <div class="filter-scroll">
+        <button class="pill ${ui.invTypeFilter === 'all' ? 'active' : ''}" data-invtype="all" type="button">Todos (${portfolio.holdings.length})</button>
+        ${Object.entries(ASSET_TYPES).map(([key, meta]) => {
+          const count = portfolio.holdings.filter((h) => h.assetType === key).length;
+          if (count === 0) return '';
+          return `<button class="pill ${ui.invTypeFilter === key ? 'active' : ''}" data-invtype="${key}" type="button">${meta.icon} ${meta.plural} (${count})</button>`;
+        }).join('')}
+      </div>
+
+      ${portfolio.allocationByType.length > 0 ? `
+        <section class="card">
+          <div class="section-head">
+            <h2 class="section-title">Distribución del portafolio</h2>
+            <span class="breakdown-meta">${portfolio.holdings.length} ${portfolio.holdings.length === 1 ? 'activo' : 'activos'}</span>
+          </div>
+          <div class="breakdown-list">
+            ${portfolio.allocationByType.map((item) => `
+              <div class="breakdown-item">
+                <div class="breakdown-head">
+                  <div class="breakdown-name">
+                    <span>${item.meta.icon}</span>
+                    <span>${item.meta.plural}</span>
+                  </div>
+                  <div class="num" style="font-weight:750;">
+                    ${formatCurrency(item.currentValueMXN)} <span class="breakdown-meta">(${item.pct}%)</span>
+                  </div>
+                </div>
+                <div class="breakdown-track">
+                  <div class="breakdown-fill" style="width:${Math.max(4, item.pct)}%; background:${item.meta.color};"></div>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </section>
+      ` : ''}
+
+      <section>
+        <div class="section-head">
+          <h2 class="section-title">Tus activos (${filteredHoldings.length})</h2>
+          <span class="breakdown-meta">Peso y rendimiento</span>
+        </div>
+        <div class="list-stack">
+          ${filteredHoldings.map((h) => renderHoldingCardHTML(h)).join('')}
+        </div>
+      </section>
+
+      <section>
+        <div class="section-head">
+          <h2 class="section-title">Historial de compras (${portfolio.lots.length})</h2>
+          <span class="breakdown-meta">Toca para editar</span>
+        </div>
+        <div class="list-stack">
+          ${portfolio.lots.slice(0, 12).map((lot) => renderInvestmentLotRowHTML(lot)).join('')}
+        </div>
+      </section>
+    `}
+  `;
+}
+
+function renderHoldingCardHTML(h) {
+  const meta = ASSET_TYPES[h.assetType] || ASSET_TYPES.accion;
+  const isGain = h.gainMXN >= 0;
+  const gainColor = isGain ? 'text-green' : 'text-red';
+  const sign = isGain ? '+' : '';
+  const isFixed = h.assetType === 'renta_fija';
+
+  const dayBadge = typeof h.dayChangePct === 'number'
+    ? `<span class="tag ${h.dayChangePct >= 0 ? 'text-green' : 'text-red'}" style="border-color:transparent; background:${h.dayChangePct >= 0 ? 'var(--green-soft)' : 'var(--red-soft)'};">Hoy ${h.dayChangePct >= 0 ? '▲' : '▼'} ${Math.abs(h.dayChangePct)}%</span>`
+    : '';
+
+  const sourceLabel = isFixed
+    ? `Tasa anual ${h.annualRate}%`
+    : h.priceSource === 'live'
+      ? `<span class="live-dot"></span>En vivo`
+      : h.priceSource === 'manual'
+        ? 'Precio manual'
+        : 'Precio de compra';
+
+  return `
+    <article class="holding-card">
+      <div class="holding-top">
+        <div class="holding-left">
+          <div class="holding-ticker-box" style="background:${meta.badgeBg}; color:${meta.color};">
+            ${escapeHTML(h.ticker.slice(0, 6))}
+          </div>
+          <div class="holding-title-wrap">
+            <div class="holding-ticker-line">
+              <span class="holding-ticker">${escapeHTML(h.ticker)}</span>
+              <span class="type-badge" style="color:${meta.color}; background:${meta.badgeBg};">${meta.label}</span>
+              <span class="tag">${h.currency}</span>
+            </div>
+            <div class="holding-name">${escapeHTML(h.name)}</div>
+          </div>
+        </div>
+        <div class="holding-right num">
+          <div class="holding-val">${formatCurrency(h.currentValueMXN)}</div>
+          <div class="holding-gain ${gainColor}">
+            ${sign}${formatCurrency(h.gainMXN)} (${h.returnPct >= 0 ? '+' : ''}${h.returnPct}%)
+          </div>
+        </div>
+      </div>
+
+      <div class="holding-metrics num">
+        <div class="holding-metric">
+          <span>${isFixed ? 'Tasa anual' : 'Títulos'}</span>
+          <strong>${isFixed ? `${h.annualRate}%` : h.totalQuantity}</strong>
+        </div>
+        <div class="holding-metric">
+          <span>${isFixed ? 'Invertido' : 'Prom. compra'}</span>
+          <strong>${isFixed ? formatCurrency(h.totalInvestedMXN) : formatMoneyByCurrency(h.avgBuyPriceNative, h.currency)}</strong>
+        </div>
+        <div class="holding-metric">
+          <span>${isFixed ? 'Valor hoy' : 'Precio actual'}</span>
+          <strong>${isFixed ? formatCurrency(h.currentValueMXN) : formatMoneyByCurrency(h.currentPriceNative, h.currency)}</strong>
+        </div>
+      </div>
+
+      <div class="holding-foot">
+        <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+          <span>${sourceLabel}</span>
+          <span>·</span>
+          <span>${h.weightPct}% del total</span>
+          ${dayBadge}
+        </div>
+        <div style="display:flex; gap:4px; flex:0 0 auto;">
+          <button class="link-btn" data-quick-price="${escapeHTML(h.key)}" type="button" style="font-size:12px;">✎ ${isFixed ? 'Tasa' : 'Precio'}</button>
+          <button class="link-btn" data-buy-more="${escapeHTML(h.key)}" type="button" style="font-size:12px;">+ Comprar</button>
+        </div>
+      </div>
+    </article>
+  `;
+}
+
+function renderInvestmentLotRowHTML(lot) {
+  const meta = ASSET_TYPES[lot.assetType] || ASSET_TYPES.accion;
+  const isGain = lot.gainMXN >= 0;
+  return `
+    <div class="tx-row" data-lot-id="${lot.id}" role="button" tabindex="0">
+      <div class="tx-icon" style="background:${meta.badgeBg}; color:${meta.color};">${meta.icon}</div>
+      <div class="tx-main">
+        <div class="tx-title">${escapeHTML(lot.ticker)} · ${escapeHTML(lot.name)}</div>
+        <div class="tx-meta">
+          <span>${lot.assetType === 'renta_fija' ? `Tasa ${lot.annualRate || 0}% anual` : `${lot.quantity} × ${formatMoneyByCurrency(lot.buyPrice, lot.currency)}`}</span>
+          <span>·</span>
+          <span>${lot.currency}</span>
+        </div>
+        <div class="tx-asiento">
+          Invertido: ${formatCurrency(lot.investedMXN)} · Hoy: ${formatCurrency(lot.currentValueMXN)}
+        </div>
+      </div>
+      <div class="tx-right num">
+        <div class="tx-amount ${isGain ? 'text-green' : 'text-red'}">${isGain ? '+' : ''}${formatCurrency(lot.gainMXN)}</div>
+        <div class="tx-date">${formatDateShort(lot.date)}</div>
+      </div>
+    </div>
+  `;
+}
+
+function renderInvMonthlyReportHTML(hasEquityApi) {
+  const rep = computeMonthlyInvestmentReport(
+    appState.investments,
+    appState.marketQuotes,
+    appState.marketSettings,
+    ui.invReportMonth
+  );
+  const p = rep.portfolio;
+  const isCurrMonth = rep.monthISO === getCurrentMonthISO();
+  const mGainSign = rep.monthGainMXN >= 0 ? '+' : '';
+  const pGainSign = p.totalGainMXN >= 0 ? '+' : '';
+
+  return `
+    <div class="week-nav">
+      <button id="inv-month-prev" class="week-nav-btn" type="button" aria-label="Mes anterior">‹</button>
+      <div class="week-nav-center">
+        <div class="week-nav-range">${escapeHTML(formatMonthLabel(rep.monthISO))}</div>
+        <div class="week-nav-sub">
+          <span class="week-badge">${isCurrMonth ? 'Mes actual' : 'Reporte mensual'}</span>
+          ${!isCurrMonth ? `<button id="inv-month-now" class="link-btn" style="font-size:11.5px; padding:0;" type="button">Ir a hoy</button>` : ''}
+        </div>
+      </div>
+      <button id="inv-month-next" class="week-nav-btn" type="button" aria-label="Mes siguiente">›</button>
+    </div>
+
+    <section class="card inv-hero">
+      <div class="report-hero-top">
+        <div class="hero-label">Invertido en ${formatMonthLabel(rep.monthISO).split(' ')[0]}</div>
+        <div class="savings-pill">${rep.monthLots.length} ${rep.monthLots.length === 1 ? 'compra' : 'compras'}</div>
+      </div>
+      <div class="report-hero-amount num">${formatCurrency(rep.monthInvestedMXN)}</div>
+      <div class="hero-grid">
+        <div class="hero-mini">
+          <span>Valor actual (compras del mes)</span>
+          <strong class="num">${formatCurrency(rep.monthCurrentValueMXN)}</strong>
+        </div>
+        <div class="hero-mini">
+          <span>Ganancia / Pérdida del mes</span>
+          <strong class="num">${mGainSign}${formatCurrency(rep.monthGainMXN)} (${rep.monthReturnPct >= 0 ? '+' : ''}${rep.monthReturnPct}%)</strong>
+        </div>
+      </div>
+      <div class="inv-fx-bar">
+        <span>💼 Portafolio global: <strong class="num">${formatCurrency(p.totalCurrentValueMXN)}</strong></span>
+        <span class="num">${pGainSign}${formatCurrency(p.totalGainMXN)} (${p.totalReturnPct >= 0 ? '+' : ''}${p.totalReturnPct}%)</span>
+      </div>
+    </section>
+
+    <div class="btn-row" style="margin-top:0;">
+      <button id="btn-inv-rep-refresh" class="btn btn-secondary btn-sm" style="flex:1" type="button" ${ui.invRefreshing ? 'disabled' : ''}>
+        ${ui.invRefreshing ? '⏳ Actualizando...' : '🔄 Actualizar precios'}
+      </button>
+      <button id="btn-inv-rep-api" class="btn btn-secondary btn-sm" type="button">⚡ ${hasEquityApi ? 'API OK' : 'Conectar API'}</button>
+    </div>
+
+    <section class="kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-title">Aportado vs mes ant.</div>
+        <div class="kpi-value num">${formatCurrency(rep.monthInvestedMXN)}</div>
+        ${renderDeltaBadge(rep.investedDeltaPct, rep.investedDeltaMXN, false)}
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-title">Ganancia / Pérdida total</div>
+        <div class="kpi-value num ${p.totalGainMXN >= 0 ? 'text-green' : 'text-red'}">${pGainSign}${formatCurrency(p.totalGainMXN)}</div>
+        <span class="delta-badge ${p.totalGainMXN >= 0 ? 'delta-good' : 'delta-bad'}">${p.totalReturnPct >= 0 ? '▲' : '▼'} ${Math.abs(p.totalReturnPct)}% global</span>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-title">Mejor activo</div>
+        <div class="kpi-value num text-green" style="font-size:17px;">${p.bestHolding ? escapeHTML(p.bestHolding.ticker) : '—'}</div>
+        <span class="delta-badge delta-good">${p.bestHolding ? `${p.bestHolding.returnPct >= 0 ? '+' : ''}${p.bestHolding.returnPct}%` : 'Sin datos'}</span>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-title">Menor desempeño</div>
+        <div class="kpi-value num ${p.worstHolding && p.worstHolding.gainMXN < 0 ? 'text-red' : ''}" style="font-size:17px;">${p.worstHolding ? escapeHTML(p.worstHolding.ticker) : '—'}</div>
+        <span class="delta-badge ${p.worstHolding && p.worstHolding.gainMXN < 0 ? 'delta-bad' : 'delta-neutral'}">${p.worstHolding ? `${p.worstHolding.returnPct >= 0 ? '+' : ''}${p.worstHolding.returnPct}%` : 'Sin datos'}</span>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="section-head" style="margin-bottom:4px;">
+        <h2 class="section-title">Inversión mensual (últimos 6 meses)</h2>
+        <span class="breakdown-meta">MXN</span>
+      </div>
+      <div class="inv-monthly-chart">
+        ${rep.last6Months.map((item) => {
+          const maxV = rep.max6MonthValue || 1;
+          const hPct = item.investedMXN > 0 ? Math.max(10, Math.round((item.investedMXN / maxV) * 100)) : 4;
+          return `
+            <div class="inv-bar-col ${item.isSelected ? 'selected' : ''}">
+              <div class="chart-day-amt num">${item.investedMXN > 0 ? formatCompactAmount(item.investedMXN) : '&nbsp;'}</div>
+              <div class="inv-bar-track">
+                <div class="inv-bar-fill" style="height:${hPct}%; ${item.investedMXN === 0 ? 'opacity:0.2;' : ''}"></div>
+              </div>
+              <div class="chart-day-label">${item.label}</div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    </section>
+
+    <section>
+      <div class="section-head">
+        <h2 class="section-title">Análisis mensual</h2>
+        <span class="breakdown-meta">Automático</span>
+      </div>
+      <div class="insights-stack">
+        ${rep.insights.map((ins) => `
+          <article class="insight-card tone-${ins.tone}">
+            <div class="insight-icon">${ins.icon}</div>
+            <div class="insight-body">
+              <div class="insight-title">${escapeHTML(ins.title)}</div>
+              <div class="insight-text">${escapeHTML(ins.text)}</div>
+            </div>
+          </article>
+        `).join('')}
+      </div>
+    </section>
+
+    ${p.holdings.length > 0 ? `
+      <section class="card">
+        <div class="section-head">
+          <h2 class="section-title">Empresas y ETFs · Ganancia / Pérdida</h2>
+          <span class="breakdown-meta">En MXN</span>
+        </div>
+        <div class="breakdown-list">
+          ${p.holdings.map((h) => {
+            const meta = ASSET_TYPES[h.assetType] || ASSET_TYPES.accion;
+            const isGain = h.gainMXN >= 0;
+            const rateNote = h.assetType === 'renta_fija'
+              ? `Tasa ${h.annualRate}% anual`
+              : typeof h.dayChangePct === 'number'
+                ? `Hoy ${h.dayChangePct >= 0 ? '+' : ''}${h.dayChangePct}%`
+                : `Peso ${h.weightPct}%`;
+            return `
+              <div class="breakdown-item">
+                <div class="breakdown-head">
+                  <div class="breakdown-name">
+                    <span>${meta.icon}</span>
+                    <span>${escapeHTML(h.ticker)} · ${escapeHTML(h.name)}</span>
+                  </div>
+                  <div class="num ${isGain ? 'text-green' : 'text-red'}" style="font-weight:780; white-space:nowrap;">
+                    ${isGain ? '+' : ''}${formatCurrency(h.gainMXN)} (${h.returnPct >= 0 ? '+' : ''}${h.returnPct}%)
+                  </div>
+                </div>
+                <div style="display:flex; justify-content:space-between; font-size:11.5px; color:var(--text-secondary);">
+                  <span>Invertido: ${formatCurrency(h.totalInvestedMXN)} → Actual: ${formatCurrency(h.currentValueMXN)}</span>
+                  <span>${rateNote}</span>
+                </div>
+                <div class="breakdown-track">
+                  <div class="breakdown-fill ${isGain ? 'income' : 'expense'}" style="width:${Math.max(5, h.weightPct)}%;"></div>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </section>
+    ` : ''}
+
+    <div class="btn-row" style="margin-top:0;">
+      <button id="btn-copy-inv-report" class="btn btn-secondary btn-sm" style="flex:1" type="button">📋 Copiar reporte</button>
+      <button id="btn-share-inv-report" class="btn btn-primary btn-sm" style="flex:1" type="button">📤 Compartir</button>
+    </div>
+
+    <section>
+      <div class="section-head">
+        <h2 class="section-title">Compras de ${formatMonthLabel(rep.monthISO).split(' ')[0]} (${rep.monthLots.length})</h2>
+      </div>
+      ${rep.monthLots.length === 0 ? `
+        <div class="empty-state">
+          <div class="empty-icon">📅</div>
+          <h3 class="empty-title">Sin compras registradas en este mes</h3>
+          <p class="empty-desc">Usa ‹ › arriba para ver otros meses o toca + para registrar una nueva compra.</p>
+        </div>
+      ` : `
+        <div class="list-stack">
+          ${rep.monthLots.map((lot) => renderInvestmentLotRowHTML(lot)).join('')}
+        </div>
+      `}
+    </section>
+  `;
+}
+
+function bindInvPortfolioEvents(portfolio) {
+  document.getElementById('btn-inv-add')?.addEventListener('click', () => openInvestmentModal());
+  document.getElementById('btn-inv-first')?.addEventListener('click', () => openInvestmentModal());
+  document.getElementById('btn-inv-refresh')?.addEventListener('click', handleRefreshMarketQuotes);
+  document.getElementById('btn-inv-api')?.addEventListener('click', openMarketApiModal);
+  document.getElementById('btn-inv-first-api')?.addEventListener('click', openMarketApiModal);
+
+  els.main.querySelectorAll('[data-invtype]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      ui.invTypeFilter = btn.dataset.invtype;
+      renderInversiones();
+    });
+  });
+
+  els.main.querySelectorAll('[data-quick-price]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const h = portfolio.holdings.find((x) => x.key === btn.dataset.quickPrice);
+      if (h) openQuickPriceModal(h);
+    });
+  });
+
+  els.main.querySelectorAll('[data-buy-more]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const h = portfolio.holdings.find((x) => x.key === btn.dataset.buyMore);
+      if (h) {
+        openInvestmentModal(null, {
+          ticker: h.ticker,
+          name: h.name,
+          assetType: h.assetType,
+          currency: h.currency,
+          annualRate: h.annualRate,
+          buyPrice: h.currentPriceNative,
+        });
+      }
+    });
+  });
+
+  els.main.querySelectorAll('[data-lot-id]').forEach((row) => {
+    row.addEventListener('click', () => {
+      const lot = appState.investments.find((l) => l.id === row.dataset.lotId);
+      if (lot) openInvestmentModal(lot);
+    });
+  });
+}
+
+function bindInvMonthlyReportEvents() {
+  const rep = computeMonthlyInvestmentReport(
+    appState.investments,
+    appState.marketQuotes,
+    appState.marketSettings,
+    ui.invReportMonth
+  );
+
+  document.getElementById('inv-month-prev')?.addEventListener('click', () => {
+    ui.invReportMonth = shiftMonthISO(ui.invReportMonth, -1);
+    renderInversiones();
+  });
+
+  document.getElementById('inv-month-next')?.addEventListener('click', () => {
+    ui.invReportMonth = shiftMonthISO(ui.invReportMonth, 1);
+    renderInversiones();
+  });
+
+  document.getElementById('inv-month-now')?.addEventListener('click', () => {
+    ui.invReportMonth = getCurrentMonthISO();
+    renderInversiones();
+  });
+
+  document.getElementById('btn-inv-rep-refresh')?.addEventListener('click', handleRefreshMarketQuotes);
+  document.getElementById('btn-inv-rep-api')?.addEventListener('click', openMarketApiModal);
+
+  const reportText = buildMonthlyInvestmentReportText(rep);
+
+  document.getElementById('btn-copy-inv-report')?.addEventListener('click', async () => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(reportText);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = reportText;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      showToast('Reporte de inversiones copiado');
+    } catch {
+      showToast('No se pudo copiar');
+    }
+  });
+
+  document.getElementById('btn-share-inv-report')?.addEventListener('click', async () => {
+    if (navigator.share) {
+      try {
+        await navigator.share({
+          title: `Reporte Inversiones · ${formatMonthLabel(rep.monthISO)}`,
+          text: reportText,
+        });
+        return;
+      } catch (err) {
+        if (err?.name === 'AbortError') return;
+      }
+    }
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(reportText);
+        showToast('Reporte copiado para compartir');
+      }
+    } catch {
+      showToast('No se pudo compartir');
+    }
+  });
+
+  els.main.querySelectorAll('[data-lot-id]').forEach((row) => {
+    row.addEventListener('click', () => {
+      const lot = appState.investments.find((l) => l.id === row.dataset.lotId);
+      if (lot) openInvestmentModal(lot);
+    });
+  });
+}
+
+/* =========================================================
+   MODALES DE INVERSIONES (AGREGAR, PRECIO MANUAL, API EN VIVO)
+   ========================================================= */
+function openInvestmentModal(existingLot = null, prefill = null) {
+  const isEdit = Boolean(existingLot);
+  const src = existingLot || prefill || {};
+  let assetType = src.assetType || 'accion';
+  const activosPago = appState.accounts.filter((a) => a.type === 'activo' && a.id !== 'acc_inversiones');
+
+  const renderForm = (vals = null) => {
+    const isFixed = assetType === 'renta_fija';
+    const tickerVal = vals?.ticker ?? src.ticker ?? '';
+    const nameVal = vals?.name ?? src.name ?? '';
+    const currencyVal = vals?.currency ?? src.currency ?? (isFixed ? 'MXN' : 'USD');
+    const qtyVal = vals?.quantity ?? (existingLot ? String(existingLot.quantity) : '1');
+    const buyPriceVal = vals?.buyPrice ?? (src.buyPrice ? String(src.buyPrice) : '');
+    const totalVal = vals?.totalInvested ?? (existingLot ? String(existingLot.totalInvested) : '');
+    const annualRateVal = vals?.annualRate ?? (src.annualRate ? String(src.annualRate) : '10.5');
+    const dateVal = vals?.date ?? existingLot?.date ?? getTodayISO();
+    const notesVal = vals?.notes ?? existingLot?.notes ?? '';
+
+    els.modalSheet.innerHTML = `
+      <div class="sheet-handle"></div>
+      <div class="sheet-header">
+        <h2 class="sheet-title">${isEdit ? 'Editar inversión' : 'Nueva inversión'}</h2>
+        <button class="sheet-close" id="close-modal" type="button" aria-label="Cerrar">✕</button>
+      </div>
+
+      ${!isEdit ? `
+        <div class="form-label" style="margin-bottom:6px;">Accesos rápidos (toca para llenar)</div>
+        <div class="preset-chips">
+          ${POPULAR_ASSETS.map((p, idx) => `
+            <button class="preset-chip" data-preset="${idx}" type="button">${escapeHTML(p.ticker)} · ${p.currency}</button>
+          `).join('')}
+        </div>
+      ` : ''}
+
+      <form id="inv-form">
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="inv-type">Tipo de activo</label>
+            <select id="inv-type" class="select">
+              ${Object.entries(ASSET_TYPES).map(([k, meta]) => `
+                <option value="${k}" ${assetType === k ? 'selected' : ''}>${meta.icon} ${meta.label}</option>
+              `).join('')}
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="inv-currency">Moneda</label>
+            <select id="inv-currency" class="select">
+              <option value="USD" ${currencyVal === 'USD' ? 'selected' : ''}>USD (Dólares)</option>
+              <option value="MXN" ${currencyVal === 'MXN' ? 'selected' : ''}>MXN (Pesos)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="inv-ticker">Símbolo / Ticker</label>
+            <input id="inv-ticker" class="input" type="text" placeholder="Ej. VOO, AAPL, CETES..." required value="${escapeHTML(tickerVal)}" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="inv-name">Empresa / Instrumento</label>
+            <input id="inv-name" class="input" type="text" placeholder="Ej. Vanguard S&P 500" required value="${escapeHTML(nameVal)}" />
+          </div>
+        </div>
+
+        ${isFixed ? `
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label" for="inv-total">Monto invertido</label>
+              <input id="inv-total" class="input num" type="number" inputmode="decimal" step="0.01" min="0.01" placeholder="5000.00" required value="${escapeHTML(totalVal)}" />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="inv-rate">Tasa anual (%)</label>
+              <input id="inv-rate" class="input num" type="number" inputmode="decimal" step="0.01" min="0" placeholder="10.50" required value="${escapeHTML(annualRateVal)}" />
+            </div>
+          </div>
+        ` : `
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label" for="inv-qty">Cantidad (títulos / unidades)</label>
+              <input id="inv-qty" class="input num" type="number" inputmode="decimal" step="any" min="0.000001" placeholder="1" required value="${escapeHTML(qtyVal)}" />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="inv-buy-price">Precio de compra (c/u)</label>
+              <input id="inv-buy-price" class="input num" type="number" inputmode="decimal" step="any" min="0.000001" placeholder="0.00" required value="${escapeHTML(buyPriceVal)}" />
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="inv-total">Total invertido en esa moneda (calculado automáticamente)</label>
+            <input id="inv-total" class="input num" type="number" inputmode="decimal" step="0.01" min="0.01" placeholder="Se calcula al llenar cantidad × precio" value="${escapeHTML(totalVal)}" />
+          </div>
+        `}
+
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="inv-date">Fecha de compra</label>
+            <input id="inv-date" class="input" type="date" required value="${escapeHTML(dateVal)}" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="inv-notes">Notas (opcional)</label>
+            <input id="inv-notes" class="input" type="text" placeholder="Ej. GBM+, Kuspit, Nu..." value="${escapeHTML(notesVal)}" />
+          </div>
+        </div>
+
+        ${!isEdit && activosPago.length > 0 ? `
+          <label class="checkbox-row">
+            <input id="inv-sync-ledger" type="checkbox" />
+            <span>
+              <strong>Registrar también en mis Cuentas T</strong><br>
+              <small style="color:var(--text-secondary);">Crea una transferencia de tu cuenta hacia 📈 Inversiones (en MXN).</small>
+            </span>
+          </label>
+          <div id="inv-source-wrap" class="form-group hidden">
+            <label class="form-label" for="inv-source-acc">Cuenta de donde salió el dinero</label>
+            <select id="inv-source-acc" class="select">
+              ${activosPago.map((a) => `<option value="${a.id}">${a.icon} ${escapeHTML(a.name)}</option>`).join('')}
+            </select>
+          </div>
+        ` : ''}
+
+        <button class="btn btn-primary" type="submit">${isEdit ? 'Guardar cambios' : 'Guardar inversión'}</button>
+        ${isEdit ? `
+          <div class="btn-row">
+            <button id="inv-delete" class="btn btn-danger" type="button">Eliminar compra</button>
+          </div>
+        ` : ''}
+      </form>
+    `;
+
+    document.getElementById('close-modal').addEventListener('click', closeModal);
+
+    document.getElementById('inv-type')?.addEventListener('change', (e) => {
+      assetType = e.target.value;
+      renderForm({
+        ticker: document.getElementById('inv-ticker')?.value || '',
+        name: document.getElementById('inv-name')?.value || '',
+        currency: assetType === 'renta_fija' ? 'MXN' : (document.getElementById('inv-currency')?.value || 'USD'),
+        quantity: document.getElementById('inv-qty')?.value || '1',
+        buyPrice: document.getElementById('inv-buy-price')?.value || '',
+        totalInvested: document.getElementById('inv-total')?.value || '',
+        annualRate: document.getElementById('inv-rate')?.value || '10.5',
+        date: document.getElementById('inv-date')?.value || getTodayISO(),
+        notes: document.getElementById('inv-notes')?.value || '',
+      });
+    });
+
+    els.modalSheet.querySelectorAll('[data-preset]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const p = POPULAR_ASSETS[Number(btn.dataset.preset)];
+        if (!p) return;
+        assetType = p.assetType;
+        const cachedQuote = appState.marketQuotes?.[p.ticker];
+        renderForm({
+          ticker: p.ticker,
+          name: p.name,
+          currency: p.currency,
+          quantity: '1',
+          buyPrice: cachedQuote?.price ? String(cachedQuote.price) : '',
+          totalInvested: cachedQuote?.price ? String(round2(cachedQuote.price)) : '',
+          annualRate: p.annualRate ? String(p.annualRate) : '10.5',
+          date: document.getElementById('inv-date')?.value || getTodayISO(),
+          notes: '',
+        });
+      });
+    });
+
+    // Auto-sync qty * buyPrice <-> totalInvested
+    const qtyEl = document.getElementById('inv-qty');
+    const priceEl = document.getElementById('inv-buy-price');
+    const totalEl = document.getElementById('inv-total');
+
+    const syncTotalFromQtyPrice = () => {
+      const q = Number(qtyEl?.value) || 0;
+      const p = Number(priceEl?.value) || 0;
+      if (q > 0 && p > 0 && totalEl) {
+        totalEl.value = String(round2(q * p));
+      }
+    };
+    qtyEl?.addEventListener('input', syncTotalFromQtyPrice);
+    priceEl?.addEventListener('input', syncTotalFromQtyPrice);
+    totalEl?.addEventListener('input', () => {
+      const t = Number(totalEl.value) || 0;
+      const q = Number(qtyEl?.value) || 0;
+      if (t > 0 && q > 0 && priceEl && !isFixed) {
+        priceEl.value = String(round2(t / q));
+      }
+    });
+
+    const syncCheck = document.getElementById('inv-sync-ledger');
+    const sourceWrap = document.getElementById('inv-source-wrap');
+    syncCheck?.addEventListener('change', () => {
+      sourceWrap?.classList.toggle('hidden', !syncCheck.checked);
+    });
+
+    document.getElementById('inv-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const ticker = normalizeTicker(document.getElementById('inv-ticker').value);
+      const name = document.getElementById('inv-name').value.trim() || ticker;
+      const currency = document.getElementById('inv-currency').value;
+      const date = document.getElementById('inv-date').value || getTodayISO();
+      const notes = document.getElementById('inv-notes').value.trim();
+
+      let quantity = 1;
+      let buyPrice = 0;
+      let totalInvested = 0;
+      let annualRate = 0;
+
+      if (isFixed) {
+        totalInvested = round2(Number(document.getElementById('inv-total').value) || 0);
+        annualRate = Number(document.getElementById('inv-rate').value) || 0;
+        quantity = 1;
+        buyPrice = totalInvested;
+      } else {
+        quantity = Number(document.getElementById('inv-qty').value) || 0;
+        buyPrice = Number(document.getElementById('inv-buy-price').value) || 0;
+        const manualTotal = Number(document.getElementById('inv-total').value) || 0;
+        totalInvested = manualTotal > 0 ? round2(manualTotal) : round2(quantity * buyPrice);
+      }
+
+      if (!ticker || totalInvested <= 0 || quantity <= 0) {
+        showToast('Revisa el símbolo y el monto invertido');
+        return;
+      }
+
+      const payload = {
+        id: existingLot?.id || `inv_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        ticker,
+        name,
+        assetType,
+        currency,
+        quantity,
+        buyPrice,
+        totalInvested,
+        annualRate,
+        currentPrice: existingLot?.currentPrice ?? null,
+        date,
+        notes,
+        createdAt: existingLot?.createdAt || Date.now(),
+      };
+
+      if (isEdit) {
+        const idx = appState.investments.findIndex((l) => l.id === existingLot.id);
+        if (idx >= 0) appState.investments[idx] = payload;
+      } else {
+        appState.investments.push(payload);
+
+        // Opcional: registrar transferencia en Cuentas T
+        if (syncCheck?.checked) {
+          const sourceAccId = document.getElementById('inv-source-acc')?.value || 'acc_banco';
+          const usdMxn = Number(appState.marketSettings?.usdMxn) || 20;
+          const amountMXN = currency === 'USD' ? round2(totalInvested * usdMxn) : totalInvested;
+          appState.transactions.push({
+            id: `tx_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            kind: 'transferencia',
+            date,
+            amount: amountMXN,
+            concept: `Inversión ${ticker} (${name})`,
+            primaryAccountId: sourceAccId,
+            secondaryAccountId: 'acc_inversiones',
+            debitAccountId: 'acc_inversiones',
+            creditAccountId: sourceAccId,
+            notes: currency === 'USD' ? `${formatMoneyByCurrency(totalInvested, 'USD')} @ $${usdMxn.toFixed(2)}` : notes,
+            createdAt: Date.now(),
+          });
+        }
+      }
+
+      closeModal();
+      persistAndRender(isEdit ? 'Inversión actualizada' : `${ticker} agregado al portafolio`);
+    });
+
+    document.getElementById('inv-delete')?.addEventListener('click', () => {
+      if (!confirm('¿Eliminar esta compra de tu portafolio?')) return;
+      appState.investments = appState.investments.filter((l) => l.id !== existingLot.id);
+      closeModal();
+      persistAndRender('Compra eliminada');
+    });
+  };
+
+  openModal();
+  renderForm();
+}
+
+function openQuickPriceModal(holding) {
+  const isFixed = holding.assetType === 'renta_fija';
+  openModal();
+  els.modalSheet.innerHTML = `
+    <div class="sheet-handle"></div>
+    <div class="sheet-header">
+      <h2 class="sheet-title">${isFixed ? `Tasa anual · ${escapeHTML(holding.ticker)}` : `Precio actual · ${escapeHTML(holding.ticker)}`}</h2>
+      <button class="sheet-close" id="close-modal" type="button" aria-label="Cerrar">✕</button>
+    </div>
+    <p style="font-size:13px; color:var(--text-secondary); margin:0 0 12px;">
+      ${escapeHTML(holding.name)} (${holding.currency})
+    </p>
+    <form id="quick-price-form">
+      <div class="form-group">
+        <label class="form-label" for="qp-value">${isFixed ? 'Nueva tasa anual (%)' : `Precio actual por unidad (${holding.currency})`}</label>
+        <input id="qp-value" class="input amount-input num" type="number" inputmode="decimal" step="any" min="0.000001" required value="${isFixed ? (holding.annualRate || '') : (holding.currentPriceNative || '')}" />
+      </div>
+      <button class="btn btn-primary" type="submit">Actualizar</button>
+    </form>
+  `;
+
+  document.getElementById('close-modal').addEventListener('click', closeModal);
+  document.getElementById('quick-price-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const val = Number(document.getElementById('qp-value').value);
+    if (!Number.isFinite(val) || val < 0) return;
+
+    if (isFixed) {
+      appState.investments.forEach((lot) => {
+        if (normalizeTicker(lot.ticker) === holding.ticker && lot.assetType === 'renta_fija') {
+          lot.annualRate = val;
+        }
+      });
+    } else {
+      appState.marketQuotes[holding.ticker] = {
+        price: val,
+        changePct: null,
+        currency: holding.currency,
+        source: 'manual',
+        provider: 'Manual',
+        updatedAt: Date.now(),
+      };
+      appState.investments.forEach((lot) => {
+        if (normalizeTicker(lot.ticker) === holding.ticker) {
+          lot.currentPrice = val;
+        }
+      });
+    }
+
+    closeModal();
+    persistAndRender(`${holding.ticker} actualizado`);
+  });
+
+  setTimeout(() => document.getElementById('qp-value')?.focus(), 120);
+}
+
+function openMarketApiModal() {
+  const s = appState.marketSettings || {};
+  openModal();
+  els.modalSheet.innerHTML = `
+    <div class="sheet-handle"></div>
+    <div class="sheet-header">
+      <h2 class="sheet-title">Cotizaciones en tiempo real</h2>
+      <button class="sheet-close" id="close-modal" type="button" aria-label="Cerrar">✕</button>
+    </div>
+
+    <div class="ios-guide" style="margin-bottom:14px;">
+      <strong>¿Qué funciona automático sin clave?</strong><br>
+      • 💱 Tipo de cambio <strong>USD/MXN</strong> en vivo.<br>
+      • ₿ <strong>Criptomonedas</strong> (BTC, ETH, SOL, etc.) en vivo.<br>
+      • 🏛️ <strong>CETES / SOFIPOs</strong> (cálculo diario con tu tasa anual).<br><br>
+      <strong>Para acciones y ETFs reales en vivo (AAPL, VOO, NVDA, WALMEX...):</strong><br>
+      Pega abajo una clave gratuita (se guarda solo en tu celular):<br>
+      • <strong>Finnhub</strong> (<a href="https://finnhub.io/register" target="_blank" rel="noopener" style="color:var(--accent);">finnhub.io</a>): gratis, 60 consultas/min (EE. UU.).<br>
+      • <strong>Twelve Data</strong> (<a href="https://twelvedata.com/register" target="_blank" rel="noopener" style="color:var(--accent);">twelvedata.com</a>): gratis, EE. UU. y Bolsa Mexicana (BMV).
+    </div>
+
+    <form id="market-api-form">
+      <div class="form-group">
+        <label class="form-label" for="api-usdmxn">Tipo de cambio USD/MXN (respaldo offline)</label>
+        <input id="api-usdmxn" class="input num" type="number" inputmode="decimal" step="0.01" min="1" required value="${Number(s.usdMxn || 20).toFixed(2)}" />
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="api-finnhub">API Key de Finnhub (opcional · EE. UU.)</label>
+        <input id="api-finnhub" class="input" type="text" placeholder="Pega tu API key de finnhub.io" autocomplete="off" value="${escapeHTML(s.finnhubKey || '')}" />
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="api-twelvedata">API Key de Twelve Data (opcional · EE. UU. + BMV)</label>
+        <input id="api-twelvedata" class="input" type="text" placeholder="Pega tu API key de twelvedata.com" autocomplete="off" value="${escapeHTML(s.twelveDataKey || '')}" />
+      </div>
+      <button class="btn btn-primary" type="submit">Guardar y actualizar precios</button>
+    </form>
+  `;
+
+  document.getElementById('close-modal').addEventListener('click', closeModal);
+  document.getElementById('market-api-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const usdMxn = Number(document.getElementById('api-usdmxn').value) || 20;
+    appState.marketSettings = {
+      ...appState.marketSettings,
+      usdMxn,
+      finnhubKey: document.getElementById('api-finnhub').value.trim(),
+      twelveDataKey: document.getElementById('api-twelvedata').value.trim(),
+    };
+    saveState(appState);
+    closeModal();
+    await handleRefreshMarketQuotes();
+  });
 }
 
 /* =========================================================

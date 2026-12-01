@@ -8,11 +8,20 @@ const STORAGE_KEY = 'balancet_pwa_state_v1';
 
 export function getInitialState() {
   return {
-    version: 1,
+    version: 2,
     theme: 'auto', // 'auto' | 'light' | 'dark'
     accounts: structuredClone(DEFAULT_ACCOUNTS),
     transactions: [],
     tasks: [],
+    investments: [],
+    marketQuotes: {},
+    marketSettings: {
+      usdMxn: 20.0,
+      usdMxnUpdatedAt: null,
+      usdMxnSource: 'Referencia',
+      finnhubKey: '',
+      twelveDataKey: '',
+    },
   };
 }
 
@@ -46,18 +55,33 @@ export function sanitizeState(raw) {
     ? raw.accounts
     : base.accounts;
 
-  // Asegurar que exista al menos una cuenta de capital para saldos iniciales
+  // Asegurar que exista al menos una cuenta de capital y la cuenta de inversiones
   const hasCapital = accounts.some((a) => a.type === 'capital');
   if (!hasCapital) {
     accounts.push({ id: 'acc_capital', name: 'Capital Inicial', type: 'capital', icon: '🏛️', builtin: true });
   }
+  const hasInvestmentsAcc = accounts.some((a) => a.id === 'acc_inversiones');
+  if (!hasInvestmentsAcc) {
+    accounts.push({ id: 'acc_inversiones', name: 'Inversiones', type: 'activo', icon: '📈', builtin: true });
+  }
+
+  const rawSettings = raw.marketSettings && typeof raw.marketSettings === 'object' ? raw.marketSettings : {};
 
   return {
-    version: 1,
+    version: 2,
     theme: ['auto', 'light', 'dark'].includes(raw.theme) ? raw.theme : 'auto',
     accounts,
     transactions: Array.isArray(raw.transactions) ? raw.transactions : [],
     tasks: Array.isArray(raw.tasks) ? raw.tasks : [],
+    investments: Array.isArray(raw.investments) ? raw.investments : [],
+    marketQuotes: raw.marketQuotes && typeof raw.marketQuotes === 'object' ? raw.marketQuotes : {},
+    marketSettings: {
+      usdMxn: Number(rawSettings.usdMxn) > 0 ? Number(rawSettings.usdMxn) : 20.0,
+      usdMxnUpdatedAt: rawSettings.usdMxnUpdatedAt || null,
+      usdMxnSource: rawSettings.usdMxnSource || 'Referencia',
+      finnhubKey: typeof rawSettings.finnhubKey === 'string' ? rawSettings.finnhubKey : '',
+      twelveDataKey: typeof rawSettings.twelveDataKey === 'string' ? rawSettings.twelveDataKey : '',
+    },
   };
 }
 

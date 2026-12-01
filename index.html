@@ -24,7 +24,13 @@
     <!-- Top Bar -->
     <header class="top-bar">
       <div class="top-bar-left">
-        <div class="brand-mark" aria-hidden="true">T</div>
+        <button id="btn-menu" class="icon-btn" type="button" aria-label="Abrir menú" title="Menú">
+          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <line x1="3" y1="6" x2="21" y2="6"></line>
+            <line x1="3" y1="12" x2="21" y2="12"></line>
+            <line x1="3" y1="18" x2="21" y2="18"></line>
+          </svg>
+        </button>
         <div>
           <h1 id="header-title" class="header-title">Resumen</h1>
           <p id="header-subtitle" class="header-subtitle">BalanceT · Local y offline</p>
@@ -104,6 +110,63 @@
         <span>Tareas</span>
       </button>
     </nav>
+  </div>
+
+  <!-- Side Navigation Drawer -->
+  <div id="drawer-backdrop" class="drawer-backdrop hidden" role="dialog" aria-modal="true" aria-label="Menú principal">
+    <aside class="drawer-panel">
+      <div class="drawer-header">
+        <div class="drawer-brand">
+          <div class="brand-mark" aria-hidden="true">T</div>
+          <div>
+            <div class="drawer-brand-name">BalanceT</div>
+            <div class="drawer-brand-sub">Finanzas · Inversiones · Tareas</div>
+          </div>
+        </div>
+        <button id="btn-close-drawer" class="sheet-close" type="button" aria-label="Cerrar menú">✕</button>
+      </div>
+
+      <nav class="drawer-nav" aria-label="Secciones de la app">
+        <div class="drawer-section-label">Navegación</div>
+        <button class="drawer-item" data-drawer-tab="resumen" type="button">
+          <span class="drawer-item-icon">📊</span>
+          <span class="drawer-item-text">Resumen</span>
+        </button>
+        <button class="drawer-item" data-drawer-tab="inversiones" type="button">
+          <span class="drawer-item-icon">📈</span>
+          <span class="drawer-item-text">Inversiones</span>
+          <span id="drawer-inv-badge" class="drawer-pill hidden">0</span>
+        </button>
+        <button class="drawer-item" data-drawer-tab="cuentas-t" type="button">
+          <span class="drawer-item-icon">⚖️</span>
+          <span class="drawer-item-text">Cuentas T</span>
+        </button>
+        <button class="drawer-item" data-drawer-tab="movimientos" type="button">
+          <span class="drawer-item-icon">⇄</span>
+          <span class="drawer-item-text">Movimientos</span>
+        </button>
+        <button class="drawer-item" data-drawer-tab="reporte" type="button">
+          <span class="drawer-item-icon">🗓️</span>
+          <span class="drawer-item-text">Reporte Semanal</span>
+        </button>
+        <button class="drawer-item" data-drawer-tab="tareas" type="button">
+          <span class="drawer-item-icon">✅</span>
+          <span class="drawer-item-text">Tareas</span>
+          <span id="drawer-tasks-badge" class="drawer-pill danger hidden">0</span>
+        </button>
+
+        <div class="drawer-divider"></div>
+        <div class="drawer-section-label">Sistema</div>
+        <button class="drawer-item" id="drawer-open-settings" type="button">
+          <span class="drawer-item-icon">⚙️</span>
+          <span class="drawer-item-text">Ajustes y respaldo</span>
+        </button>
+      </nav>
+
+      <div class="drawer-footer">
+        <div>100% privado · Guardado local</div>
+      </div>
+    </aside>
   </div>
 
   <!-- Modal / Bottom Sheet Container -->

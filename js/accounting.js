@@ -21,6 +21,7 @@ export const DEFAULT_ACCOUNTS = [
   { id: 'acc_efectivo', name: 'Efectivo', type: 'activo', icon: '💵', builtin: true },
   { id: 'acc_banco', name: 'Banco / Débito', type: 'activo', icon: '🏦', builtin: true },
   { id: 'acc_ahorro', name: 'Ahorros', type: 'activo', icon: '🐷', builtin: true },
+  { id: 'acc_inversiones', name: 'Inversiones', type: 'activo', icon: '📈', builtin: true },
   { id: 'acc_por_cobrar', name: 'Por Cobrar', type: 'activo', icon: '🤝', builtin: true },
 
   // Pasivos (deudas / tarjetas de crédito)
