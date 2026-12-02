@@ -958,3 +958,87 @@ export async function refreshAllMarketData(investments = [], marketQuotes = {}, 
     failedTickers,
   };
 }
+
+/**
+ * Evalúa las alertas de precio de acciones / ETFs / cripto contra precios actuales.
+ * Condiciones soportadas:
+ *  - 'above': precio actual >= targetValue (en currency de la alerta)
+ *  - 'below': precio actual <= targetValue (en currency de la alerta)
+ *  - 'pct_move': |cambio del día (%)| >= targetValue (sube o baja fuerte hoy)
+ */
+export function evaluatePriceAlerts(priceAlerts = [], investments = [], marketQuotes = {}, marketSettings = {}) {
+  const usdMxn = Number(marketSettings?.usdMxn) > 0 ? Number(marketSettings.usdMxn) : 20;
+  const portfolio = computePortfolioSummary(investments, marketQuotes, marketSettings);
+
+  const getCurrentPriceInCurrency = (ticker, targetCurrency) => {
+    const clean = normalizeTicker(ticker);
+    const quote = marketQuotes?.[clean];
+    if (quote && Number(quote.price) > 0) {
+      const prov = String(quote.provider || '');
+      let qCurr = quote.currency === 'USD' ? 'USD' : 'MXN';
+      if ((prov === 'Finnhub' && !clean.endsWith('.MX')) || prov === 'Binance' || prov === 'CoinGecko') {
+        qCurr = 'USD';
+      }
+      const raw = Number(quote.price);
+      let price = raw;
+      if (qCurr === 'USD' && targetCurrency === 'MXN') price = round2(raw * usdMxn);
+      else if (qCurr === 'MXN' && targetCurrency === 'USD') price = round2(raw / usdMxn);
+      return {
+        price,
+        dayChangePct: typeof quote.changePct === 'number' ? round2(quote.changePct) : null,
+      };
+    }
+
+    const holding = portfolio.holdings.find((h) => h.ticker === clean);
+    if (holding && holding.currentPriceNative > 0) {
+      let price = holding.currentPriceNative;
+      if (holding.currency === 'USD' && targetCurrency === 'MXN') price = round2(price * usdMxn);
+      else if (holding.currency === 'MXN' && targetCurrency === 'USD') price = round2(price / usdMxn);
+      return { price, dayChangePct: holding.dayChangePct };
+    }
+    return { price: null, dayChangePct: null };
+  };
+
+  const evaluated = [];
+  const triggeredActive = [];
+
+  for (const alert of priceAlerts || []) {
+    const clean = normalizeTicker(alert.ticker);
+    const currency = alert.currency === 'USD' ? 'USD' : 'MXN';
+    const target = Number(alert.targetValue) || 0;
+    const { price, dayChangePct } = getCurrentPriceInCurrency(clean, currency);
+
+    let isHit = false;
+    let message = '';
+
+    if (alert.enabled !== false && target > 0) {
+      if (alert.condition === 'above' && price !== null && price >= target) {
+        isHit = true;
+        message = `📈 ${clean} subió a ${formatMoneyByCurrency(price, currency)} (meta ≥ ${formatMoneyByCurrency(target, currency)})`;
+      } else if (alert.condition === 'below' && price !== null && price <= target) {
+        isHit = true;
+        message = `📉 ${clean} bajó a ${formatMoneyByCurrency(price, currency)} (meta ≤ ${formatMoneyByCurrency(target, currency)})`;
+      } else if (alert.condition === 'pct_move' && dayChangePct !== null && Math.abs(dayChangePct) >= target) {
+        isHit = true;
+        const dir = dayChangePct >= 0 ? 'subió' : 'bajó';
+        message = `${dayChangePct >= 0 ? '🚀' : '⚠️'} ${clean} ${dir} ${dayChangePct >= 0 ? '+' : ''}${dayChangePct}% hoy (alerta ±${target}%)`;
+      }
+    }
+
+    const item = {
+      ...alert,
+      ticker: clean,
+      currency,
+      currentPrice: price,
+      dayChangePct,
+      isHit,
+      message,
+    };
+    evaluated.push(item);
+    if (isHit && !alert.dismissed) {
+      triggeredActive.push(item);
+    }
+  }
+
+  return { evaluated, triggeredActive };
+}

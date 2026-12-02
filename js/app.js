@@ -37,6 +37,7 @@ import {
   executeInvestmentSale,
   refreshAllMarketData,
   fetchUsdMxnRate,
+  evaluatePriceAlerts,
 } from './investments.js';
 import {
   exportPendingToOFX,
@@ -44,6 +45,7 @@ import {
   processRecurringRules,
   getExpenseBudgetImpact,
   getDueAndUpcomingAlerts,
+  computeMonthlyCashFlowCalendar,
   generateAlertICS,
   triggerTestNotification,
 } from './finance-modules.js';
@@ -52,6 +54,8 @@ import {
   renderPresupuestosView,
   renderAmortizacionView,
   renderInformesView,
+  renderProyeccionView,
+  openCashflowItemModal,
 } from './views-extra.js';
 
 const TASK_CATEGORIES = ['Escuela', 'Finanzas', 'Personal', 'Trabajo', 'Otro'];
@@ -92,6 +96,12 @@ const ui = {
   invTypeFilter: 'all',
   invReportMonth: getCurrentMonthISO(),
   invRefreshing: false,
+  invLastAutoRefresh: 0,
+  projMonth: getCurrentMonthISO(),
+  projSelectedDate: getTodayISO(),
+  projIncludeRec: true,
+  projIncludeAmort: true,
+  projCustomStart: null,
 };
 
 const els = {
@@ -109,6 +119,7 @@ const els = {
   drawerExportCsv: document.getElementById('drawer-export-csv'),
   drawerPendingBadge: document.getElementById('drawer-pending-badge'),
   drawerAlertsBadge: document.getElementById('drawer-alerts-badge'),
+  drawerProjBadge: document.getElementById('drawer-proj-badge'),
   drawerInvBadge: document.getElementById('drawer-inv-badge'),
   drawerTasksBadge: document.getElementById('drawer-tasks-badge'),
   tabItems: document.querySelectorAll('.tab-item'),
@@ -137,6 +148,14 @@ function init() {
   }
 
   render();
+
+  // Revisión automática de alertas de precio al abrir la app si hay alertas activas
+  const hasActivePriceAlerts = (appState.priceAlerts || []).some((a) => a.enabled !== false);
+  if (hasActivePriceAlerts && appState.investments.length > 0 && navigator.onLine !== false) {
+    setTimeout(() => {
+      maybeAutoRefreshMarketAndAlerts(true);
+    }, 1400);
+  }
 }
 
 function registerServiceWorker() {
@@ -238,6 +257,7 @@ function navigateToTab(tab) {
   window.scrollTo({ top: 0, behavior: 'instant' });
   if (tab === 'inversiones') {
     maybeAutoRefreshFx();
+    maybeAutoRefreshMarketAndAlerts(false);
   }
 }
 
@@ -252,6 +272,71 @@ async function maybeAutoRefreshFx() {
     appState.marketSettings.usdMxnSource = fx.source;
     saveState(appState);
     if (ui.tab === 'inversiones') renderInversiones();
+  }
+}
+
+function checkAndNotifyPriceAlerts(notifyUser = true) {
+  const { triggeredActive } = evaluatePriceAlerts(
+    appState.priceAlerts,
+    appState.investments,
+    appState.marketQuotes,
+    appState.marketSettings
+  );
+
+  const newlyTriggered = [];
+  const now = Date.now();
+  const cooldownMs = 60 * 60 * 1000; // 1 hora antes de volver a sonar si no fue descartada
+
+  for (const item of triggeredActive) {
+    const raw = (appState.priceAlerts || []).find((a) => a.id === item.id);
+    if (!raw) continue;
+    const shouldNotify = !raw.lastTriggeredAt || (now - raw.lastTriggeredAt > cooldownMs);
+    if (shouldNotify) {
+      raw.lastTriggeredAt = now;
+      raw.dismissed = false;
+      newlyTriggered.push(item);
+    }
+  }
+
+  if (newlyTriggered.length > 0) {
+    saveState(appState);
+    if (notifyUser) {
+      const first = newlyTriggered[0];
+      const msg = newlyTriggered.length === 1
+        ? first.message
+        : `🔔 ${newlyTriggered.length} alertas de acciones activadas (${newlyTriggered.map((x) => x.ticker).join(', ')})`;
+      showToast(msg);
+      if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+        triggerTestNotification('📈 Alerta de precio · BalanceT', msg);
+      }
+    }
+  }
+
+  return triggeredActive;
+}
+
+async function maybeAutoRefreshMarketAndAlerts(silent = true) {
+  if (ui.invRefreshing) return;
+  if (!appState.investments || appState.investments.length === 0) return;
+  const twoMins = 2 * 60 * 1000;
+  if (Date.now() - (ui.invLastAutoRefresh || 0) < twoMins) {
+    checkAndNotifyPriceAlerts(!silent);
+    return;
+  }
+  ui.invLastAutoRefresh = Date.now();
+  try {
+    const result = await refreshAllMarketData(
+      appState.investments,
+      appState.marketQuotes,
+      appState.marketSettings
+    );
+    appState.marketQuotes = result.marketQuotes;
+    appState.marketSettings = result.marketSettings;
+    saveState(appState);
+    checkAndNotifyPriceAlerts(true);
+    if (ui.tab === 'inversiones' || ui.tab === 'resumen') render();
+  } catch {
+    // Silencioso si está offline
   }
 }
 
@@ -290,6 +375,8 @@ function bindGlobalEvents() {
       openTaskModal();
     } else if (ui.tab === 'inversiones') {
       openInvestmentModal();
+    } else if (ui.tab === 'proyeccion') {
+      openCashflowItemModal(getViewsContext(), null, ui.projSelectedDate, 'ingreso');
     } else if (ui.tab === 'amortizacion' && ui.amortSubTab === 'notificaciones') {
       openAlertModal(null);
     } else {
@@ -422,7 +509,28 @@ function render() {
   setBadge(els.tabPendingBadge, pendingReviewCount);
   setBadge(els.drawerPendingBadge, pendingReviewCount);
   setBadge(els.drawerAlertsBadge, getDueAndUpcomingAlerts(appState.alerts, 3).length);
-  setBadge(els.drawerInvBadge, appState.investments?.length || 0);
+  const currProjSummary = computeMonthlyCashFlowCalendar(appState, getCurrentMonthISO(), {
+    includeRecurring: true,
+    includeAmortization: true,
+  });
+  if (els.drawerProjBadge) {
+    if (currProjSummary.maxShortfall > 0) {
+      els.drawerProjBadge.textContent = '!';
+      els.drawerProjBadge.classList.remove('hidden');
+    } else {
+      els.drawerProjBadge.classList.add('hidden');
+    }
+  }
+  const activePriceHitsCount = evaluatePriceAlerts(
+    appState.priceAlerts,
+    appState.investments,
+    appState.marketQuotes,
+    appState.marketSettings
+  ).triggeredActive.length;
+  setBadge(els.drawerInvBadge, activePriceHitsCount > 0 ? activePriceHitsCount : (appState.investments?.length || 0));
+  if (els.drawerInvBadge) {
+    els.drawerInvBadge.classList.toggle('danger', activePriceHitsCount > 0);
+  }
   setBadge(els.drawerTasksBadge, appState.tasks.filter((t) => !t.completed).length);
 
   // Update header
@@ -432,8 +540,9 @@ function render() {
     contabilidad: ['Contabilidad', 'Cuentas T unificadas y Libro Diario'],
     presupuestos: ['Presupuestos', 'Límites mensuales por cuenta de gasto'],
     amortizacion: ['Amortización', 'Planes de pago y alertas de pasivos'],
+    proyeccion: ['Proyección', 'Calendario mensual de flujo de dinero'],
     informes: ['Informes', 'Balance, Resultados, Cierre y Semanal'],
-    inversiones: ['Inversiones', 'Portafolio, cotizaciones y reporte mensual'],
+    inversiones: ['Inversiones', 'Portafolio, alertas de precio y reporte'],
     tareas: ['Tareas', 'Pendientes y recordatorios'],
   };
   const [title, subtitle] = titles[ui.tab] || titles.resumen;
@@ -446,6 +555,7 @@ function render() {
   else if (ui.tab === 'contabilidad') renderContabilidad();
   else if (ui.tab === 'presupuestos') renderPresupuestosView(ctx);
   else if (ui.tab === 'amortizacion') renderAmortizacionView(ctx);
+  else if (ui.tab === 'proyeccion') renderProyeccionView(ctx);
   else if (ui.tab === 'informes') renderInformesView(ctx);
   else if (ui.tab === 'inversiones') renderInversiones();
   else if (ui.tab === 'tareas') renderTareas();
@@ -461,6 +571,16 @@ function renderResumen() {
   const portfolio = computePortfolioSummary(appState.investments, appState.marketQuotes, appState.marketSettings);
   const gbmCashSummary = getGbmAvailableBalance(appState.transactions, appState.accounts);
   const dueAlerts = getDueAndUpcomingAlerts(appState.alerts, 3);
+  const { triggeredActive: priceAlertHits } = evaluatePriceAlerts(
+    appState.priceAlerts,
+    appState.investments,
+    appState.marketQuotes,
+    appState.marketSettings
+  );
+  const monthProj = computeMonthlyCashFlowCalendar(appState, currentMonth, {
+    includeRecurring: true,
+    includeAmortization: true,
+  });
   const today = getTodayISO();
   const pendingTasks = appState.tasks
     .filter((t) => !t.completed)
@@ -477,6 +597,16 @@ function renderResumen() {
     .slice(0, 5);
 
   els.main.innerHTML = `
+    ${priceAlertHits.length > 0 ? `
+      <div id="go-price-alerts-banner" class="alert-banner-card overdue" role="button" tabindex="0">
+        <div>
+          <div style="font-weight:750; font-size:13.5px;">📈 ${priceAlertHits.length} ${priceAlertHits.length === 1 ? 'alerta de precio activada' : 'alertas de precio activadas'}</div>
+          <div style="font-size:12px; color:var(--text-secondary); margin-top:2px;">${escapeHTML(priceAlertHits[0].message)}</div>
+        </div>
+        <span style="font-weight:800;">→</span>
+      </div>
+    ` : ''}
+
     ${dueAlerts.length > 0 ? `
       <div id="go-alerts-banner" class="alert-banner-card ${dueAlerts.some((a) => a.isOverdue) ? 'overdue' : ''}" role="button" tabindex="0">
         <div>
@@ -556,6 +686,18 @@ function renderResumen() {
       <span style="font-size:18px; color:var(--green); font-weight:700;">→</span>
     </button>
 
+    <button id="go-proj-banner" class="report-banner" style="background: ${monthProj.maxShortfall > 0 ? 'linear-gradient(135deg, var(--red-soft), var(--amber-soft))' : 'linear-gradient(135deg, var(--accent-soft), var(--green-soft))'};" type="button">
+      <div>
+        <div class="report-banner-title">📅 Proyección de flujo (${formatMonthLabel(currentMonth).split(' ')[0]})</div>
+        <div class="report-banner-sub">
+          ${monthProj.maxShortfall > 0
+            ? `⚠️ Te faltarán ${formatCurrency(monthProj.maxShortfall)} el ${formatDateShort(monthProj.minBalanceDay?.date)} · Cierre est.: ${formatCurrency(monthProj.endingBalance)}`
+            : `Saldo estimado a fin de mes: ${formatCurrency(monthProj.endingBalance)} · Mínimo: ${formatCurrency(monthProj.minBalance)}`}
+        </div>
+      </div>
+      <span style="font-size:18px; color:${monthProj.maxShortfall > 0 ? 'var(--red)' : 'var(--accent)'}; font-weight:700;">→</span>
+    </button>
+
     ${summary.liquidAccounts.length > 0 ? `
       <section>
         <div class="section-head">
@@ -617,6 +759,11 @@ function renderResumen() {
     </section>
   `;
 
+  document.getElementById('go-price-alerts-banner')?.addEventListener('click', () => {
+    ui.invViewMode = 'portafolio';
+    navigateToTab('inversiones');
+  });
+
   document.getElementById('go-alerts-banner')?.addEventListener('click', () => {
     ui.amortSubTab = 'notificaciones';
     navigateToTab('amortizacion');
@@ -640,6 +787,7 @@ function renderResumen() {
     navigateToTab('informes');
   });
   document.getElementById('go-inv-banner')?.addEventListener('click', () => navigateToTab('inversiones'));
+  document.getElementById('go-proj-banner')?.addEventListener('click', () => navigateToTab('proyeccion'));
   document.getElementById('go-tareas')?.addEventListener('click', () => navigateToTab('tareas'));
   document.getElementById('go-movimientos')?.addEventListener('click', () => {
     ui.contaSubTab = 'diario';
@@ -1570,20 +1718,24 @@ async function handleRefreshMarketQuotes() {
     appState.marketSettings = result.marketSettings;
     saveState(appState);
 
+    const triggeredAlerts = checkAndNotifyPriceAlerts(true);
+
     const parts = [];
     if (result.fxUpdated) parts.push(`USD/MXN $${result.marketSettings.usdMxn.toFixed(2)}`);
     if (result.updatedCount > 0) parts.push(`${result.updatedCount} precios en vivo`);
 
-    if (result.skippedEquitiesNeedKey > 0) {
-      showToast(
-        parts.length > 0
-          ? `${parts.join(' · ')} · Conecta API gratis para acciones/ETFs`
-          : 'Conecta tu clave gratis en ⚡ API para acciones/ETFs en vivo'
-      );
-    } else if (parts.length > 0) {
-      showToast(`Actualizado: ${parts.join(' · ')}`);
-    } else {
-      showToast('Sin conexión o sin activos por actualizar');
+    if (triggeredAlerts.length === 0) {
+      if (result.skippedEquitiesNeedKey > 0) {
+        showToast(
+          parts.length > 0
+            ? `${parts.join(' · ')} · Conecta API gratis para acciones/ETFs`
+            : 'Conecta tu clave gratis en ⚡ API para acciones/ETFs en vivo'
+        );
+      } else if (parts.length > 0) {
+        showToast(`Actualizado: ${parts.join(' · ')}`);
+      } else {
+        showToast('Sin conexión o sin activos por actualizar');
+      }
     }
   } catch {
     showToast('No se pudieron consultar precios ahora');
@@ -1634,10 +1786,34 @@ function renderInvPortfolioHTML(portfolio, hasEquityApi) {
   const gbmCash = getGbmAvailableBalance(appState.transactions, appState.accounts);
   const totalEnGbm = round2(portfolio.totalCurrentValueMXN + gbmCash);
   const sales = appState.investmentSales || [];
+  const { evaluated: evalPriceAlerts, triggeredActive: priceHits } = evaluatePriceAlerts(
+    appState.priceAlerts,
+    appState.investments,
+    appState.marketQuotes,
+    appState.marketSettings
+  );
+  const notifPerm = typeof Notification !== 'undefined' ? Notification.permission : 'unsupported';
   const gainSign = portfolio.totalGainMXN >= 0 ? '+' : '';
   const pctSign = portfolio.totalReturnPct >= 0 ? '+' : '';
 
   return `
+    ${priceHits.length > 0 ? `
+      <section class="price-alert-banner">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+          <strong style="font-size:13.5px;">🔔 ${priceHits.length === 1 ? '¡Se cumplió 1 alerta de precio!' : `¡Se cumplieron ${priceHits.length} alertas de precio!`}</strong>
+        </div>
+        ${priceHits.map((hit) => `
+          <div class="price-alert-hit-row">
+            <div style="min-width:0; font-size:12.5px; font-weight:700; line-height:1.35;">
+              ${escapeHTML(hit.message)}
+              ${hit.notes ? `<div style="font-size:11px; color:var(--text-secondary); font-weight:500;">${escapeHTML(hit.notes)}</div>` : ''}
+            </div>
+            <button class="btn btn-secondary btn-sm" data-dismiss-palert="${hit.id}" type="button" style="padding:5px 9px; font-size:11.5px; flex:0 0 auto;">✓ Entendido</button>
+          </div>
+        `).join('')}
+      </section>
+    ` : ''}
+
     <section class="card inv-hero">
       <div class="report-hero-top">
         <div class="hero-label">Valor actual del portafolio</div>
@@ -1760,6 +1936,68 @@ function renderInvPortfolioHTML(portfolio, hasEquityApi) {
       </section>
     `}
 
+    <section>
+      <div class="section-head">
+        <h2 class="section-title">🔔 Alertas de precio (${evalPriceAlerts.length})</h2>
+        <button id="btn-new-palert" class="link-btn" type="button">+ Nueva alerta</button>
+      </div>
+      ${notifPerm === 'default' ? `
+        <button id="btn-enable-price-notifs" class="btn btn-secondary btn-sm" style="width:100%; margin-bottom:10px;" type="button">
+          🔔 Activar notificaciones del dispositivo
+        </button>
+      ` : ''}
+      ${evalPriceAlerts.length === 0 ? `
+        <div class="card" style="padding:14px; font-size:13px; color:var(--text-secondary); line-height:1.45;">
+          Crea alertas para que te avise si una acción sube por arriba de un precio, baja a un precio objetivo o se mueve fuerte en el día (±%).
+          <div style="margin-top:9px;">
+            <button id="btn-first-palert" class="btn btn-secondary btn-sm" type="button">+ Crear mi primera alerta</button>
+          </div>
+        </div>
+      ` : `
+        <div class="list-stack">
+          ${evalPriceAlerts.map((a) => {
+            const condLabel = a.condition === 'above'
+              ? `Sube ≥ ${formatMoneyByCurrency(a.targetValue, a.currency)}`
+              : a.condition === 'below'
+                ? `Baja ≤ ${formatMoneyByCurrency(a.targetValue, a.currency)}`
+                : `Movimiento hoy ≥ ±${a.targetValue}%`;
+            const statusPill = a.enabled === false
+              ? '<span class="tag">Pausada</span>'
+              : a.isHit && !a.dismissed
+                ? '<span class="tag prio-alta">¡Activada!</span>'
+                : a.isHit && a.dismissed
+                  ? '<span class="tag prio-media">Vista</span>'
+                  : '<span class="tag" style="background:var(--green-soft); color:var(--green); border-color:transparent;">Vigilando</span>';
+            return `
+              <article class="price-alert-card ${a.isHit && !a.dismissed ? 'triggered' : ''} ${a.enabled === false ? 'inactive' : ''}">
+                <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+                  <div>
+                    <div style="font-size:14.5px; font-weight:780; display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                      <span>${escapeHTML(a.ticker)}</span>
+                      ${statusPill}
+                    </div>
+                    <div style="font-size:12.5px; color:var(--text-secondary); margin-top:2px;">${condLabel}</div>
+                    ${a.notes ? `<div style="font-size:11.5px; color:var(--text-muted); margin-top:2px;">${escapeHTML(a.notes)}</div>` : ''}
+                  </div>
+                  <div style="text-align:right;" class="num">
+                    <div style="font-size:11px; color:var(--text-muted);">Actual</div>
+                    <strong style="font-size:13.5px;">${a.currentPrice !== null ? formatMoneyByCurrency(a.currentPrice, a.currency) : '—'}</strong>
+                    ${typeof a.dayChangePct === 'number' ? `<div style="font-size:11px;" class="${a.dayChangePct >= 0 ? 'text-green' : 'text-red'}">${a.dayChangePct >= 0 ? '+' : ''}${a.dayChangePct}% hoy</div>` : ''}
+                  </div>
+                </div>
+                <div style="display:flex; gap:10px; justify-content:flex-end; border-top:1px solid var(--border); padding-top:6px;">
+                  ${a.dismissed ? `<button class="link-btn" data-reset-palert="${a.id}" type="button" style="font-size:12px;">↻ Reactivar aviso</button>` : ''}
+                  <button class="link-btn" data-toggle-palert="${a.id}" type="button" style="font-size:12px;">${a.enabled === false ? '▶ Reanudar' : '⏸ Pausar'}</button>
+                  <button class="link-btn" data-edit-palert="${a.id}" type="button" style="font-size:12px;">Editar</button>
+                  <button class="link-btn text-red" data-del-palert="${a.id}" type="button" style="font-size:12px;">Eliminar</button>
+                </div>
+              </article>
+            `;
+          }).join('')}
+        </div>
+      `}
+    </section>
+
     ${sales.length > 0 ? `
       <section>
         <div class="section-head">
@@ -1861,6 +2099,7 @@ function renderHoldingCardHTML(h) {
           ${dayBadge}
         </div>
         <div style="display:flex; gap:4px; flex:0 0 auto; flex-wrap:wrap; justify-content:flex-end;">
+          ${!isFixed ? `<button class="link-btn" data-alert-holding="${escapeHTML(h.key)}" type="button" style="font-size:12px;">🔔 Alerta</button>` : ''}
           <button class="link-btn" data-quick-price="${escapeHTML(h.key)}" type="button" style="font-size:12px;">✎ ${isFixed ? 'Tasa' : 'Precio'}</button>
           <button class="link-btn" data-buy-more="${escapeHTML(h.key)}" type="button" style="font-size:12px;">+ Comprar</button>
           <button class="link-btn text-green" data-sell-holding="${escapeHTML(h.key)}" type="button" style="font-size:12px;">💸 Vender</button>
@@ -2134,6 +2373,72 @@ function bindInvPortfolioEvents(portfolio) {
     btn.addEventListener('click', () => {
       const h = portfolio.holdings.find((x) => x.key === btn.dataset.sellHolding);
       if (h) openSellInvestmentModal(h);
+    });
+  });
+
+  els.main.querySelectorAll('[data-alert-holding]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const h = portfolio.holdings.find((x) => x.key === btn.dataset.alertHolding);
+      if (h) openPriceAlertModal(null, h);
+    });
+  });
+
+  document.getElementById('btn-new-palert')?.addEventListener('click', () => openPriceAlertModal(null, null));
+  document.getElementById('btn-first-palert')?.addEventListener('click', () => openPriceAlertModal(null, null));
+
+  document.getElementById('btn-enable-price-notifs')?.addEventListener('click', async () => {
+    if (typeof Notification === 'undefined') {
+      showToast('Este navegador no soporta notificaciones nativas');
+      return;
+    }
+    const perm = await Notification.requestPermission();
+    if (perm === 'granted') {
+      showToast('🔔 Notificaciones activadas');
+      renderInversiones();
+    } else {
+      showToast('Permiso de notificaciones no concedido');
+    }
+  });
+
+  els.main.querySelectorAll('[data-dismiss-palert]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const a = (appState.priceAlerts || []).find((x) => x.id === btn.dataset.dismissPalert);
+      if (!a) return;
+      a.dismissed = true;
+      persistAndRender('Alerta marcada como vista');
+    });
+  });
+
+  els.main.querySelectorAll('[data-reset-palert]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const a = (appState.priceAlerts || []).find((x) => x.id === btn.dataset.resetPalert);
+      if (!a) return;
+      a.dismissed = false;
+      a.lastTriggeredAt = null;
+      persistAndRender('Aviso reactivado');
+    });
+  });
+
+  els.main.querySelectorAll('[data-toggle-palert]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const a = (appState.priceAlerts || []).find((x) => x.id === btn.dataset.togglePalert);
+      if (!a) return;
+      a.enabled = a.enabled === false;
+      persistAndRender(a.enabled ? 'Alerta reanudada' : 'Alerta pausada');
+    });
+  });
+
+  els.main.querySelectorAll('[data-edit-palert]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const a = (appState.priceAlerts || []).find((x) => x.id === btn.dataset.editPalert);
+      if (a) openPriceAlertModal(a, null);
+    });
+  });
+
+  els.main.querySelectorAll('[data-del-palert]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      appState.priceAlerts = (appState.priceAlerts || []).filter((x) => x.id !== btn.dataset.delPalert);
+      persistAndRender('Alerta eliminada');
     });
   });
 
@@ -2913,10 +3218,187 @@ function openQuickPriceModal(holding) {
     }
 
     closeModal();
-    persistAndRender(`${holding.ticker} actualizado`);
+    saveState(appState);
+    const hits = checkAndNotifyPriceAlerts(true);
+    render();
+    if (hits.length === 0) showToast(`${holding.ticker} actualizado`);
   });
 
   setTimeout(() => document.getElementById('qp-value')?.focus(), 120);
+}
+
+function openPriceAlertModal(existingAlert = null, prefillHolding = null) {
+  const isEdit = Boolean(existingAlert);
+  const portfolio = computePortfolioSummary(appState.investments, appState.marketQuotes, appState.marketSettings);
+  const holdings = portfolio.holdings.filter((h) => h.assetType !== 'renta_fija');
+
+  let condition = existingAlert?.condition || 'above';
+  let tickerVal = existingAlert?.ticker || prefillHolding?.ticker || holdings[0]?.ticker || '';
+  let currencyVal = existingAlert?.currency || prefillHolding?.currency || holdings[0]?.currency || 'MXN';
+  let targetVal = existingAlert
+    ? String(existingAlert.targetValue)
+    : prefillHolding?.currentPriceNative
+      ? String(round2(prefillHolding.currentPriceNative * 1.05))
+      : '';
+  let notesVal = existingAlert?.notes || '';
+
+  const draw = () => {
+    const isPct = condition === 'pct_move';
+    const matchingHolding = holdings.find((h) => h.ticker === normalizeTicker(tickerVal));
+    const currentHint = matchingHolding
+      ? `Precio actual de ${matchingHolding.ticker}: ${formatMoneyByCurrency(matchingHolding.currentPriceNative, matchingHolding.currency)}`
+      : '';
+
+    els.modalSheet.innerHTML = `
+      <div class="sheet-handle"></div>
+      <div class="sheet-header">
+        <h2 class="sheet-title">${isEdit ? 'Editar alerta de precio' : '🔔 Nueva alerta de precio'}</h2>
+        <button class="sheet-close" id="close-modal" type="button">✕</button>
+      </div>
+
+      ${!isEdit && holdings.length > 0 ? `
+        <div class="form-label" style="margin-bottom:6px;">Tus acciones / ETFs</div>
+        <div class="preset-chips">
+          ${holdings.map((h) => `
+            <button class="preset-chip" data-pa-pick="${escapeHTML(h.ticker)}" data-pa-curr="${h.currency}" data-pa-price="${h.currentPriceNative}" type="button">
+              ${escapeHTML(h.ticker)} · ${formatMoneyByCurrency(h.currentPriceNative, h.currency)}
+            </button>
+          `).join('')}
+        </div>
+      ` : ''}
+
+      <form id="price-alert-form">
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="pa-ticker">Símbolo / Ticker</label>
+            <input id="pa-ticker" class="input" type="text" required placeholder="Ej. TTWO, VOO, AAPL" value="${escapeHTML(tickerVal)}" />
+          </div>
+          <div class="form-group ${isPct ? 'hidden' : ''}">
+            <label class="form-label" for="pa-currency">Moneda del objetivo</label>
+            <select id="pa-currency" class="select">
+              <option value="MXN" ${currencyVal === 'MXN' ? 'selected' : ''}>MXN (Pesos)</option>
+              <option value="USD" ${currencyVal === 'USD' ? 'selected' : ''}>USD (Dólares)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="pa-condition">Avísame cuando...</label>
+          <select id="pa-condition" class="select">
+            <option value="above" ${condition === 'above' ? 'selected' : ''}>📈 Suba a o por encima de un precio</option>
+            <option value="below" ${condition === 'below' ? 'selected' : ''}>📉 Baje a o por debajo de un precio</option>
+            <option value="pct_move" ${condition === 'pct_move' ? 'selected' : ''}>⚡ Suba o baje fuerte hoy (±%)</option>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="pa-target">${isPct ? 'Cambio diario mínimo (±%)' : `Precio objetivo (${currencyVal})`}</label>
+          <input id="pa-target" class="input amount-input num" type="number" inputmode="decimal" step="any" min="0.01" required placeholder="${isPct ? '3' : '4500.00'}" value="${escapeHTML(targetVal)}" />
+          ${currentHint ? `<div style="font-size:11.5px; color:var(--text-secondary); margin-top:4px;">${escapeHTML(currentHint)}</div>` : ''}
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="pa-notes">Nota (opcional)</label>
+          <input id="pa-notes" class="input" type="text" placeholder="Ej. Punto para vender o comprar más..." value="${escapeHTML(notesVal)}" />
+        </div>
+
+        <p style="font-size:11.5px; color:var(--text-secondary); margin:0 0 12px; line-height:1.4;">
+          💡 Como BalanceT es 100% local (sin servidor externo), tus alertas se revisan automáticamente al abrir la app, entrar a Inversiones o tocar <strong>🔄 Precios</strong>.
+        </p>
+
+        <div class="btn-row">
+          ${isEdit ? `<button id="btn-pa-del" class="btn btn-danger" type="button">Eliminar</button>` : ''}
+          <button class="btn btn-primary" style="flex:1" type="submit">${isEdit ? 'Guardar alerta' : 'Crear alerta'}</button>
+        </div>
+      </form>
+    `;
+
+    const captureDraft = () => {
+      tickerVal = document.getElementById('pa-ticker')?.value || '';
+      currencyVal = document.getElementById('pa-currency')?.value || currencyVal;
+      targetVal = document.getElementById('pa-target')?.value || '';
+      notesVal = document.getElementById('pa-notes')?.value || '';
+    };
+
+    document.getElementById('close-modal').addEventListener('click', closeModal);
+
+    els.modalSheet.querySelectorAll('[data-pa-pick]').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        tickerVal = chip.dataset.paPick;
+        currencyVal = chip.dataset.paCurr || 'MXN';
+        const px = Number(chip.dataset.paPrice) || 0;
+        if (condition === 'pct_move') targetVal = '3';
+        else if (px > 0) targetVal = String(round2(condition === 'below' ? px * 0.95 : px * 1.05));
+        draw();
+      });
+    });
+
+    document.getElementById('pa-condition').addEventListener('change', (e) => {
+      captureDraft();
+      condition = e.target.value;
+      if (condition === 'pct_move' && (!targetVal || Number(targetVal) > 50)) {
+        targetVal = '3';
+      }
+      draw();
+    });
+
+    document.getElementById('pa-currency')?.addEventListener('change', (e) => {
+      captureDraft();
+      currencyVal = e.target.value;
+      draw();
+    });
+
+    document.getElementById('btn-pa-del')?.addEventListener('click', () => {
+      appState.priceAlerts = (appState.priceAlerts || []).filter((x) => x.id !== existingAlert.id);
+      closeModal();
+      persistAndRender('Alerta eliminada');
+    });
+
+    document.getElementById('price-alert-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      captureDraft();
+      const ticker = normalizeTicker(tickerVal);
+      const targetValue = round2(Number(targetVal) || 0);
+      if (!ticker || targetValue <= 0) {
+        showToast('Ingresa un símbolo y un valor objetivo válido');
+        return;
+      }
+
+      if (!Array.isArray(appState.priceAlerts)) appState.priceAlerts = [];
+      const payload = {
+        id: existingAlert?.id || `pa_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        ticker,
+        currency: currencyVal === 'USD' ? 'USD' : 'MXN',
+        condition,
+        targetValue,
+        notes: notesVal.trim(),
+        enabled: existingAlert ? existingAlert.enabled !== false : true,
+        dismissed: false,
+        lastTriggeredAt: null,
+        createdAt: existingAlert?.createdAt || Date.now(),
+      };
+
+      if (isEdit) {
+        const idx = appState.priceAlerts.findIndex((x) => x.id === existingAlert.id);
+        if (idx >= 0) appState.priceAlerts[idx] = payload;
+      } else {
+        appState.priceAlerts.push(payload);
+      }
+
+      if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
+        Notification.requestPermission().catch(() => {});
+      }
+
+      closeModal();
+      saveState(appState);
+      const hits = checkAndNotifyPriceAlerts(true);
+      render();
+      if (hits.length === 0) showToast(isEdit ? 'Alerta actualizada' : `🔔 Alerta creada para ${ticker}`);
+    });
+  };
+
+  openModal();
+  draw();
 }
 
 function openMarketApiModal() {
@@ -3114,7 +3596,7 @@ function bindTaskRowEvents() {
 /* =========================================================
    MODAL: NUEVO / EDITAR ASIENTO (SIMPLE + MULTI-CUENTA + PRESUPUESTO)
    ========================================================= */
-function openTransactionModal(existingTx = null, defaultKind = 'gasto') {
+function openTransactionModal(existingTx = null, defaultKind = 'gasto', prefill = null) {
   const isEdit = Boolean(existingTx);
   const existingLines = existingTx ? getTransactionLines(existingTx) : [];
   let isMulti = existingLines.length > 2;
@@ -3122,8 +3604,8 @@ function openTransactionModal(existingTx = null, defaultKind = 'gasto') {
   let multiLines = isMulti
     ? existingLines.map((l) => ({ accountId: l.accountId, side: l.side, amount: String(l.amount) }))
     : [
-        { accountId: existingTx?.debitAccountId || appState.accounts[0]?.id || '', side: 'debit', amount: existingTx ? String(existingTx.amount) : '' },
-        { accountId: existingTx?.creditAccountId || appState.accounts[1]?.id || '', side: 'credit', amount: existingTx ? String(existingTx.amount) : '' },
+        { accountId: existingTx?.debitAccountId || appState.accounts[0]?.id || '', side: 'debit', amount: existingTx ? String(existingTx.amount) : (prefill?.amount ? String(prefill.amount) : '') },
+        { accountId: existingTx?.creditAccountId || appState.accounts[1]?.id || '', side: 'credit', amount: existingTx ? String(existingTx.amount) : (prefill?.amount ? String(prefill.amount) : '') },
       ];
 
   const renderModalContent = (preserveValues = null) => {
@@ -3168,10 +3650,10 @@ function openTransactionModal(existingTx = null, defaultKind = 'gasto') {
       secondaryOptions = accounts;
     }
 
-    const currentAmount = preserveValues?.amount ?? (existingTx ? String(getTransactionTotalAmount(existingTx)) : '');
-    const currentConcept = preserveValues?.concept ?? (existingTx?.concept || '');
-    const currentDate = preserveValues?.date ?? (existingTx?.date || getTodayISO());
-    const currentNotes = preserveValues?.notes ?? (existingTx?.notes || '');
+    const currentAmount = preserveValues?.amount ?? (existingTx ? String(getTransactionTotalAmount(existingTx)) : (prefill?.amount ?? ''));
+    const currentConcept = preserveValues?.concept ?? (existingTx?.concept || prefill?.concept || '');
+    const currentDate = preserveValues?.date ?? (existingTx?.date || prefill?.date || getTodayISO());
+    const currentNotes = preserveValues?.notes ?? (existingTx?.notes || prefill?.notes || '');
 
     const defaultPrimary = preserveValues?.primaryAccountId
       || (existingTx && existingTx.kind === selectedKind ? (existingTx.primaryAccountId || existingTx.debitAccountId) : null)
@@ -3470,6 +3952,9 @@ function openTransactionModal(existingTx = null, defaultKind = 'gasto') {
         if (idx >= 0) appState.transactions[idx] = payload;
       } else {
         appState.transactions.push(payload);
+        if (typeof prefill?.onSaved === 'function') {
+          prefill.onSaved(payload);
+        }
       }
 
       closeModal();

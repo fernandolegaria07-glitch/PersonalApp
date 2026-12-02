@@ -28,6 +28,7 @@ import {
   getExpenseBudgetImpact,
   buildAmortizationSchedule,
   computeMonthlyAmortizationProjection,
+  computeMonthlyCashFlowCalendar,
   generateAlertICS,
   triggerTestNotification,
 } from './finance-modules.js';
@@ -1954,4 +1955,489 @@ function renderClosedPeriodOfficialDocHTML(period, ctx) {
       </details>
     </div>
   `;
+}
+
+/* =========================================================
+   MÓDULO 7: PROYECCIÓN DE FLUJO DE DINERO (CALENDARIO MENSUAL)
+   ========================================================= */
+function shiftProjMonthISO(ym, delta) {
+  const [y, m] = (ym || getCurrentMonthISO()).split('-').map(Number);
+  const d = new Date(y, (m - 1) + delta, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+function formatCalCompact(val) {
+  const n = Number(val) || 0;
+  const sign = n < 0 ? '-' : '';
+  const abs = Math.abs(n);
+  if (abs >= 1000000) return `${sign}$${(abs / 1000000).toFixed(1)}M`;
+  if (abs >= 10000) return `${sign}$${Math.round(abs / 1000)}k`;
+  if (abs >= 1000) return `${sign}$${(abs / 1000).toFixed(1).replace(/\.0$/, '')}k`;
+  return `${sign}$${Math.round(abs)}`;
+}
+
+export function renderProyeccionView(ctx) {
+  const { appState, ui, els, escapeHTML } = ctx;
+  const monthISO = ui.projMonth || getCurrentMonthISO();
+  const todayISO = getTodayISO();
+
+  const includeRecurring = ui.projIncludeRec !== false;
+  const includeAmortization = ui.projIncludeAmort !== false;
+  const customStart = typeof ui.projCustomStart === 'number' && Number.isFinite(ui.projCustomStart)
+    ? ui.projCustomStart
+    : null;
+
+  const cal = computeMonthlyCashFlowCalendar(appState, monthISO, {
+    includeRecurring,
+    includeAmortization,
+    customStartBalance: customStart,
+    todayISO,
+  });
+
+  // Asegurar que la fecha seleccionada pertenezca al mes mostrado
+  if (!ui.projSelectedDate || !ui.projSelectedDate.startsWith(monthISO)) {
+    ui.projSelectedDate = todayISO.startsWith(monthISO) ? todayISO : `${monthISO}-01`;
+  }
+  const selectedDay = cal.days.find((d) => d.date === ui.projSelectedDate) || cal.days[0];
+  const isCurrMonth = monthISO === getCurrentMonthISO();
+  const hasDeficit = cal.maxShortfall > 0;
+  const manualMonthItems = (appState.cashflowItems || [])
+    .filter((it) => (it.date || '').startsWith(monthISO))
+    .sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+
+  const sourceLabels = {
+    real: 'Real',
+    recurrente: 'Recurrente',
+    amortizacion: 'Amortización',
+    proyeccion: 'Proyectado',
+  };
+
+  els.main.innerHTML = `
+    <div class="week-nav">
+      <button id="proj-month-prev" class="week-nav-btn" type="button" aria-label="Mes anterior">‹</button>
+      <div class="week-nav-center">
+        <div class="week-nav-range">${escapeHTML(ctx.formatMonthLabel(monthISO))}</div>
+        <div class="week-nav-sub">
+          <span class="week-badge">${isCurrMonth ? 'Mes actual' : 'Proyección mensual'}</span>
+          ${!isCurrMonth ? `<button id="proj-month-now" class="link-btn" style="font-size:11.5px; padding:0;" type="button">Ir a hoy</button>` : ''}
+        </div>
+      </div>
+      <button id="proj-month-next" class="week-nav-btn" type="button" aria-label="Mes siguiente">›</button>
+    </div>
+
+    <section class="card proj-hero ${hasDeficit ? 'has-deficit' : ''}">
+      <div class="report-hero-top">
+        <div class="hero-label">${customStart !== null ? 'Saldo simulado al cierre del mes' : 'Saldo proyectado al fin de mes'}</div>
+        <div class="savings-pill">${cal.netMonthFlow >= 0 ? '+' : ''}${formatCurrency(cal.netMonthFlow)} flujo</div>
+      </div>
+      <div class="report-hero-amount num">${formatCurrency(cal.endingBalance)}</div>
+      <div class="hero-grid">
+        <div class="hero-mini">
+          <span>Entradas del mes</span>
+          <strong class="num">+${formatCurrency(cal.totalInflows)}</strong>
+        </div>
+        <div class="hero-mini">
+          <span>Salidas del mes</span>
+          <strong class="num">-${formatCurrency(cal.totalOutflows)}</strong>
+        </div>
+      </div>
+      <div class="proj-status-pill">
+        ${hasDeficit
+          ? `<span>⚠️ Te faltarán <strong class="num">${formatCurrency(cal.maxShortfall)}</strong> el ${ctx.formatDateShort(cal.minBalanceDay?.date)}</span><span class="num">${cal.deficitDaysCount}d rojo</span>`
+          : `<span>✅ Flujo positivo todo el mes · Mín. <strong class="num">${formatCurrency(cal.minBalance)}</strong> (${ctx.formatDateShort(cal.minBalanceDay?.date)})</span>`}
+      </div>
+    </section>
+
+    <div class="proj-controls-row">
+      <button id="btn-proj-toggle-rec" class="proj-toggle-chip ${includeRecurring ? 'active' : ''}" type="button">
+        ${includeRecurring ? '✓' : '+'} 🔁 Recurrentes
+      </button>
+      <button id="btn-proj-toggle-amort" class="proj-toggle-chip ${includeAmortization ? 'active' : ''}" type="button">
+        ${includeAmortization ? '✓' : '+'} 📆 Amortización
+      </button>
+      <button id="btn-proj-custom-start" class="proj-toggle-chip ${customStart !== null ? 'sim-active' : ''}" type="button">
+        ⚙️ Inicio: <strong class="num">${formatCurrency(cal.openingBalance)}</strong>${customStart !== null ? ' (Sim.)' : ''}
+      </button>
+    </div>
+
+    <section class="card cal-card">
+      <div class="cal-weekdays">
+        <div class="cal-weekday">L</div>
+        <div class="cal-weekday">M</div>
+        <div class="cal-weekday">X</div>
+        <div class="cal-weekday">J</div>
+        <div class="cal-weekday">V</div>
+        <div class="cal-weekday">S</div>
+        <div class="cal-weekday">D</div>
+      </div>
+      <div class="cal-grid">
+        ${Array.from({ length: cal.startWeekdayOffset }).map(() => `<div class="cal-cell is-empty" aria-hidden="true"></div>`).join('')}
+        ${cal.days.map((d) => {
+          const isSelected = d.date === selectedDay.date;
+          const isNeg = d.endBalance < 0;
+          const hasIn = d.inflows > 0;
+          const hasOut = d.outflows > 0;
+          const hasProj = d.entries.some((e) => e.source === 'proyeccion');
+          return `
+            <button
+              class="cal-cell ${d.isToday ? 'is-today' : ''} ${isSelected ? 'is-selected' : ''} ${isNeg ? 'is-negative' : ''}"
+              data-cal-date="${d.date}"
+              type="button"
+              aria-label="Día ${d.day}, saldo ${formatCurrency(d.endBalance)}"
+            >
+              <span class="cal-day-num">${d.day}</span>
+              <span class="cal-dots">
+                ${hasIn ? '<span class="cal-dot inflow"></span>' : ''}
+                ${hasOut ? '<span class="cal-dot outflow"></span>' : ''}
+                ${hasProj ? '<span class="cal-dot proj"></span>' : ''}
+              </span>
+              <span class="cal-bal ${isNeg ? 'neg' : (hasIn || hasOut) ? 'pos' : ''}">${formatCalCompact(d.endBalance)}</span>
+            </button>
+          `;
+        }).join('')}
+      </div>
+      <div class="cal-legend">
+        <span><span class="legend-dot" style="background:var(--green);"></span>Entra</span>
+        <span><span class="legend-dot" style="background:var(--red);"></span>Sale</span>
+        <span><span class="legend-dot" style="background:var(--purple);"></span>Proyectado</span>
+        <span><span class="legend-dot" style="background:rgba(220,38,38,0.45);"></span>Saldo negativo</span>
+      </div>
+    </section>
+
+    <section class="card" style="padding:14px;">
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; margin-bottom:10px;">
+        <div>
+          <div style="font-size:15.5px; font-weight:800;">
+            📅 ${ctx.formatDateShort(selectedDay.date)}${selectedDay.isToday ? ' · Hoy' : selectedDay.isPast ? ' · Pasado' : ' · Futuro'}
+          </div>
+          <div style="font-size:12px; color:var(--text-secondary); margin-top:2px;">
+            Inicio del día: <strong class="num">${formatCurrency(selectedDay.startBalance)}</strong> → Cierre:
+            <strong class="num ${selectedDay.endBalance < 0 ? 'text-red' : 'text-green'}">${formatCurrency(selectedDay.endBalance)}</strong>
+          </div>
+        </div>
+        ${selectedDay.endBalance < 0
+          ? `<span class="tag prio-alta num">Faltan ${formatCurrency(Math.abs(selectedDay.endBalance))}</span>`
+          : ''}
+      </div>
+
+      <div class="btn-row" style="margin:0 0 12px;">
+        <button id="btn-day-add-in" class="btn btn-secondary btn-sm" style="flex:1; color:var(--green); border-color:rgba(22,163,74,0.3);" type="button">+ Ingreso este día</button>
+        <button id="btn-day-add-out" class="btn btn-secondary btn-sm" style="flex:1; color:var(--red); border-color:rgba(220,38,38,0.3);" type="button">+ Gasto este día</button>
+      </div>
+
+      ${selectedDay.entries.length === 0 ? `
+        <div style="text-align:center; padding:12px 6px; color:var(--text-secondary); font-size:13px;">
+          Sin movimientos reales ni proyectados este día.<br>
+          <span style="font-size:12px; color:var(--text-muted);">Agrega un ingreso futuro o un gasto planeado/pasado con los botones de arriba.</span>
+        </div>
+      ` : `
+        <div class="list-stack" style="gap:8px;">
+          ${selectedDay.entries.map((e) => {
+            const isIn = e.kind === 'ingreso';
+            const isManual = e.source === 'proyeccion';
+            return `
+              <div class="account-manage-item" style="flex-direction:column; align-items:stretch; gap:6px; padding:10px 12px;">
+                <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+                  <div style="min-width:0;">
+                    <div style="font-size:13.5px; font-weight:740; display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                      <span>${isIn ? '↑' : '↓'} ${escapeHTML(e.concept)}</span>
+                      <span class="cal-source-pill ${e.source}">${sourceLabels[e.source] || e.source}</span>
+                    </div>
+                    ${e.notes ? `<div style="font-size:11.5px; color:var(--text-muted); margin-top:2px;">${escapeHTML(e.notes)}</div>` : ''}
+                  </div>
+                  <strong class="num ${isIn ? 'text-green' : 'text-red'}" style="font-size:14px; white-space:nowrap;">
+                    ${isIn ? '+' : '-'}${formatCurrency(e.amount)}
+                  </strong>
+                </div>
+                ${isManual ? `
+                  <div style="display:flex; gap:10px; justify-content:flex-end; border-top:1px solid var(--border); padding-top:6px;">
+                    <button class="link-btn text-green" data-cf-real="${e.cashflowItemId}" type="button" style="font-size:12px; padding:1px 4px;">✓ Hacer real</button>
+                    <button class="link-btn" data-cf-edit="${e.cashflowItemId}" type="button" style="font-size:12px; padding:1px 4px;">Editar</button>
+                    <button class="link-btn text-red" data-cf-del="${e.cashflowItemId}" type="button" style="font-size:12px; padding:1px 4px;">Eliminar</button>
+                  </div>
+                ` : ''}
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `}
+    </section>
+
+    <section>
+      <div class="section-head">
+        <h2 class="section-title">Proyecciones manuales del mes (${manualMonthItems.length})</h2>
+        <button id="btn-proj-add-any" class="link-btn" type="button">+ Agregar</button>
+      </div>
+      ${manualMonthItems.length === 0 ? `
+        <div class="card" style="text-align:center; padding:16px; color:var(--text-secondary); font-size:13px;">
+          Aún no agregas proyecciones manuales en ${escapeHTML(ctx.formatMonthLabel(monthISO))}.<br>
+          <span style="font-size:12px; color:var(--text-muted);">Usa el calendario para simular quincenas, becas, ventas o gastos que vienen (o gastos pasados que quieras incluir en tu simulación).</span>
+        </div>
+      ` : `
+        <div class="list-stack">
+          ${manualMonthItems.map((it) => {
+            const isIn = it.kind === 'ingreso';
+            return `
+              <div class="tx-row" data-cf-jump="${it.date}" role="button" tabindex="0">
+                <div class="tx-icon" style="background:${isIn ? 'var(--green-soft)' : 'var(--red-soft)'}; color:${isIn ? 'var(--green)' : 'var(--red)'};">
+                  ${isIn ? '↑' : '↓'}
+                </div>
+                <div class="tx-main">
+                  <div class="tx-title">${escapeHTML(it.concept)}</div>
+                  <div class="tx-meta">
+                    <span class="cal-source-pill proyeccion">Proyectado</span>
+                    <span>·</span>
+                    <span>${ctx.formatDateShort(it.date)}</span>
+                    ${it.notes ? `<span>· ${escapeHTML(it.notes)}</span>` : ''}
+                  </div>
+                </div>
+                <div class="tx-right num">
+                  <div class="tx-amount ${isIn ? 'text-green' : 'text-red'}">${isIn ? '+' : '-'}${formatCurrency(it.amount)}</div>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `}
+    </section>
+  `;
+
+  document.getElementById('proj-month-prev')?.addEventListener('click', () => {
+    ui.projMonth = shiftProjMonthISO(monthISO, -1);
+    ui.projSelectedDate = `${ui.projMonth}-01`;
+    renderProyeccionView(ctx);
+  });
+
+  document.getElementById('proj-month-next')?.addEventListener('click', () => {
+    ui.projMonth = shiftProjMonthISO(monthISO, 1);
+    ui.projSelectedDate = `${ui.projMonth}-01`;
+    renderProyeccionView(ctx);
+  });
+
+  document.getElementById('proj-month-now')?.addEventListener('click', () => {
+    ui.projMonth = getCurrentMonthISO();
+    ui.projSelectedDate = getTodayISO();
+    renderProyeccionView(ctx);
+  });
+
+  document.getElementById('btn-proj-toggle-rec')?.addEventListener('click', () => {
+    ui.projIncludeRec = !includeRecurring;
+    renderProyeccionView(ctx);
+  });
+
+  document.getElementById('btn-proj-toggle-amort')?.addEventListener('click', () => {
+    ui.projIncludeAmort = !includeAmortization;
+    renderProyeccionView(ctx);
+  });
+
+  document.getElementById('btn-proj-custom-start')?.addEventListener('click', () => {
+    openCustomStartBalanceModal(ctx, cal.openingBalance, cal.currentRealLiquidBalance);
+  });
+
+  els.main.querySelectorAll('[data-cal-date]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      ui.projSelectedDate = btn.dataset.calDate;
+      renderProyeccionView(ctx);
+    });
+  });
+
+  document.getElementById('btn-day-add-in')?.addEventListener('click', () => {
+    openCashflowItemModal(ctx, null, selectedDay.date, 'ingreso');
+  });
+
+  document.getElementById('btn-day-add-out')?.addEventListener('click', () => {
+    openCashflowItemModal(ctx, null, selectedDay.date, 'gasto');
+  });
+
+  document.getElementById('btn-proj-add-any')?.addEventListener('click', () => {
+    openCashflowItemModal(ctx, null, selectedDay.date, 'ingreso');
+  });
+
+  els.main.querySelectorAll('[data-cf-edit]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const item = (appState.cashflowItems || []).find((x) => x.id === btn.dataset.cfEdit);
+      if (item) openCashflowItemModal(ctx, item);
+    });
+  });
+
+  els.main.querySelectorAll('[data-cf-del]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      appState.cashflowItems = (appState.cashflowItems || []).filter((x) => x.id !== btn.dataset.cfDel);
+      ctx.persistAndRender('Movimiento proyectado eliminado');
+    });
+  });
+
+  els.main.querySelectorAll('[data-cf-real]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const item = (appState.cashflowItems || []).find((x) => x.id === btn.dataset.cfReal);
+      if (!item) return;
+      ctx.openTransactionModal(null, item.kind === 'ingreso' ? 'ingreso' : 'gasto', {
+        amount: String(item.amount),
+        concept: item.concept,
+        date: item.date,
+        notes: item.notes || 'Convertido desde Proyección de flujo',
+        onSaved: () => {
+          appState.cashflowItems = (appState.cashflowItems || []).filter((x) => x.id !== item.id);
+        },
+      });
+    });
+  });
+
+  els.main.querySelectorAll('[data-cf-jump]').forEach((row) => {
+    row.addEventListener('click', () => {
+      ui.projSelectedDate = row.dataset.cfJump;
+      renderProyeccionView(ctx);
+    });
+  });
+}
+
+function openCustomStartBalanceModal(ctx, currentOpening, realLiquidBalance) {
+  const { ui, els } = ctx;
+  const isCustom = typeof ui.projCustomStart === 'number' && Number.isFinite(ui.projCustomStart);
+  ctx.openModal();
+  els.modalSheet.innerHTML = `
+    <div class="sheet-handle"></div>
+    <div class="sheet-header">
+      <h2 class="sheet-title">⚙️ Saldo inicial del mes</h2>
+      <button class="sheet-close" id="close-modal" type="button">✕</button>
+    </div>
+    <p style="font-size:13px; color:var(--text-secondary); margin:0 0 12px; line-height:1.45;">
+      Por defecto, BalanceT calcula tu saldo inicial con tu dinero líquido real (Efectivo y Bancos, sin contar GBM+). Tu saldo líquido real hoy es <strong class="num">${formatCurrency(realLiquidBalance)}</strong>.<br><br>
+      Si quieres hacer una simulación ("¿qué pasa si empiezo el mes con $X?"), escribe un monto abajo:
+    </p>
+    <form id="sim-start-form">
+      <div class="form-group">
+        <label class="form-label" for="sim-start-val">Saldo inicial simulado ($ MXN)</label>
+        <input id="sim-start-val" class="input amount-input num" type="number" inputmode="decimal" step="0.01" required value="${isCustom ? ui.projCustomStart : currentOpening}" />
+      </div>
+      <div class="btn-row">
+        ${isCustom ? `<button id="btn-sim-reset" class="btn btn-secondary" style="flex:1" type="button">Usar real automático</button>` : ''}
+        <button class="btn btn-primary" style="flex:1" type="submit">Aplicar simulación</button>
+      </div>
+    </form>
+  `;
+  document.getElementById('close-modal').addEventListener('click', ctx.closeModal);
+  document.getElementById('btn-sim-reset')?.addEventListener('click', () => {
+    ui.projCustomStart = null;
+    ctx.closeModal();
+    renderProyeccionView(ctx);
+    ctx.showToast('Usando saldo inicial real automático');
+  });
+  document.getElementById('sim-start-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const val = Number(document.getElementById('sim-start-val').value);
+    if (!Number.isFinite(val)) return;
+    ui.projCustomStart = round2(val);
+    ctx.closeModal();
+    renderProyeccionView(ctx);
+    ctx.showToast('Simulación de saldo inicial aplicada');
+  });
+}
+
+export function openCashflowItemModal(ctx, existing = null, defaultDate = null, defaultKind = 'ingreso') {
+  const { appState, ui, els, escapeHTML } = ctx;
+  const isEdit = Boolean(existing);
+  let kind = existing?.kind || defaultKind || 'ingreso';
+  const initDate = existing?.date || defaultDate || ui.projSelectedDate || getTodayISO();
+
+  const draw = (draft = null) => {
+    const conceptVal = draft?.concept ?? existing?.concept ?? '';
+    const amountVal = draft?.amount ?? (existing ? String(existing.amount) : '');
+    const dateVal = draft?.date ?? initDate;
+    const notesVal = draft?.notes ?? existing?.notes ?? '';
+
+    els.modalSheet.innerHTML = `
+      <div class="sheet-handle"></div>
+      <div class="sheet-header">
+        <h2 class="sheet-title">${isEdit ? 'Editar proyección' : 'Proyectar movimiento'}</h2>
+        <button class="sheet-close" id="close-modal" type="button">✕</button>
+      </div>
+
+      <div class="segmented" style="margin-bottom:14px;">
+        <button class="seg-btn ${kind === 'ingreso' ? 'active' : ''}" data-cfkind="ingreso" type="button">↑ Ingreso (Entra)</button>
+        <button class="seg-btn ${kind === 'gasto' ? 'active' : ''}" data-cfkind="gasto" type="button">↓ Gasto (Sale)</button>
+      </div>
+
+      <form id="cf-item-form">
+        <div class="form-group">
+          <label class="form-label" for="cf-amount">Monto ($ MXN)</label>
+          <input id="cf-amount" class="input amount-input num" type="number" inputmode="decimal" step="0.01" min="0.01" required placeholder="0.00" value="${escapeHTML(amountVal)}" />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="cf-concept">Concepto</label>
+          <input id="cf-concept" class="input" type="text" required placeholder="${kind === 'ingreso' ? 'Ej. Quincena, Beca, Pago de cliente...' : 'Ej. Renta, Colegiatura, Salida, Gasto pasado...'}" value="${escapeHTML(conceptVal)}" />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="cf-date">Fecha (pasada, hoy o futura)</label>
+          <input id="cf-date" class="input" type="date" required value="${escapeHTML(dateVal)}" />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="cf-notes">Notas (opcional)</label>
+          <input id="cf-notes" class="input" type="text" placeholder="Ej. Estimado, pendiente confirmar..." value="${escapeHTML(notesVal)}" />
+        </div>
+        <p style="font-size:12px; color:var(--text-secondary); margin:0 0 12px; line-height:1.4;">
+          Esto solo afecta tu calendario de <strong>Proyección</strong> y no modifica tus Cuentas T reales hasta que toques <strong>✓ Hacer real</strong>.
+        </p>
+        <div class="btn-row">
+          ${isEdit ? `<button id="btn-cf-modal-del" class="btn btn-danger" type="button">Eliminar</button>` : ''}
+          <button class="btn btn-primary" style="flex:1" type="submit">${isEdit ? 'Guardar cambios' : 'Agregar a proyección'}</button>
+        </div>
+      </form>
+    `;
+
+    document.getElementById('close-modal').addEventListener('click', ctx.closeModal);
+    els.modalSheet.querySelectorAll('[data-cfkind]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const d = {
+          concept: document.getElementById('cf-concept')?.value || '',
+          amount: document.getElementById('cf-amount')?.value || '',
+          date: document.getElementById('cf-date')?.value || dateVal,
+          notes: document.getElementById('cf-notes')?.value || '',
+        };
+        kind = b.dataset.cfkind;
+        draw(d);
+      });
+    });
+
+    document.getElementById('btn-cf-modal-del')?.addEventListener('click', () => {
+      appState.cashflowItems = (appState.cashflowItems || []).filter((x) => x.id !== existing.id);
+      ctx.closeModal();
+      ctx.persistAndRender('Proyección eliminada');
+    });
+
+    document.getElementById('cf-item-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const amount = round2(Number(document.getElementById('cf-amount').value) || 0);
+      const concept = document.getElementById('cf-concept').value.trim();
+      const date = document.getElementById('cf-date').value || getTodayISO();
+      const notes = document.getElementById('cf-notes').value.trim();
+      if (amount <= 0 || !concept) return;
+
+      if (!Array.isArray(appState.cashflowItems)) appState.cashflowItems = [];
+      const payload = {
+        id: existing?.id || `cf_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        kind,
+        date,
+        amount,
+        concept,
+        notes,
+        createdAt: existing?.createdAt || Date.now(),
+      };
+
+      if (isEdit) {
+        const idx = appState.cashflowItems.findIndex((x) => x.id === existing.id);
+        if (idx >= 0) appState.cashflowItems[idx] = payload;
+      } else {
+        appState.cashflowItems.push(payload);
+      }
+
+      ui.projMonth = date.slice(0, 7);
+      ui.projSelectedDate = date;
+      ctx.closeModal();
+      ctx.persistAndRender(isEdit ? 'Proyección actualizada' : 'Agregado a tu proyección');
+    });
+  };
+
+  ctx.openModal();
+  draw();
 }

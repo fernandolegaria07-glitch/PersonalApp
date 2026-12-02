@@ -16,6 +16,7 @@ import {
   addDaysISO,
   getTransactionLines,
   getTransactionTotalAmount,
+  isGbmAssetAccount,
 } from './accounting.js';
 
 export const DEFAULT_PRESETS = [
@@ -691,4 +692,275 @@ export async function triggerTestNotification(alert) {
     }
   }
   return { nativeSent: false, message: `🔔 ${title}: ${body}` };
+}
+
+/* =========================================================
+   PROYECCIÓN DE FLUJO DE EFECTIVO CON CALENDARIO MENSUAL
+   ========================================================= */
+function isLiquidCashAccount(account) {
+  if (!account || account.type !== 'activo') return false;
+  if (isGbmAssetAccount(account)) return false;
+  if (account.id === 'acc_por_cobrar') return false;
+  if (String(account.name || '').toLowerCase().includes('por cobrar')) return false;
+  return true;
+}
+
+function getTxLiquidCashDelta(tx, accountMap) {
+  const lines = getTransactionLines(tx);
+  let delta = 0;
+  for (const l of lines) {
+    const acc = accountMap.get(l.accountId);
+    if (!isLiquidCashAccount(acc)) continue;
+    delta += l.side === 'debit' ? l.amount : -l.amount;
+  }
+  return round2(delta);
+}
+
+/**
+ * Construye el calendario mensual completo de flujo de dinero (entradas, salidas y saldo acumulado día por día).
+ */
+export function computeMonthlyCashFlowCalendar(state, monthISO = getCurrentMonthISO(), options = {}) {
+  const {
+    includeRecurring = true,
+    includeAmortization = true,
+    customStartBalance = null,
+  } = options;
+
+  const accounts = state.accounts || [];
+  const accountMap = new Map(accounts.map((a) => [a.id, a]));
+  const transactions = state.transactions || [];
+  const recurringRules = state.recurringRules || [];
+  const recurringExecs = state.recurringExecutions || {};
+  const amortizationPlans = state.amortizationPlans || [];
+  const cashflowItems = state.cashflowItems || [];
+
+  const [y, m] = monthISO.split('-').map(Number);
+  const firstDateObj = new Date(y, (m || 1) - 1, 1);
+  const lastDay = new Date(y, m || 1, 0).getDate();
+  const monthStartISO = `${y}-${String(m).padStart(2, '0')}-01`;
+  const monthEndISO = `${y}-${String(m).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
+  const todayISO = getTodayISO();
+
+  // Offset Lunes=0 .. Domingo=6 para la cuadrícula del calendario
+  const rawDow = firstDateObj.getDay();
+  const startWeekdayOffset = rawDow === 0 ? 6 : rawDow - 1;
+
+  // Saldo líquido real al inicio del mes (todos los movimientos reales anteriores al día 1 del mes)
+  let realOpeningBalance = 0;
+  for (const tx of transactions) {
+    if (!tx.date || tx.date >= monthStartISO) continue;
+    realOpeningBalance = round2(realOpeningBalance + getTxLiquidCashDelta(tx, accountMap));
+  }
+
+  // Si estamos proyectando un mes futuro, también arrastramos proyecciones intermedias (>= hoy y < inicio del mes)
+  let carriedProjectedDelta = 0;
+  if (monthStartISO > todayISO) {
+    for (const item of cashflowItems) {
+      if (!item.date || item.date < todayISO || item.date >= monthStartISO) continue;
+      const amt = round2(Number(item.amount) || 0);
+      carriedProjectedDelta = round2(carriedProjectedDelta + (item.kind === 'ingreso' ? amt : -amt));
+    }
+    if (includeAmortization) {
+      for (const plan of amortizationPlans) {
+        const sched = buildAmortizationSchedule(plan);
+        for (const inst of sched.installments) {
+          if (inst.paid || inst.dueDate < todayISO || inst.dueDate >= monthStartISO) continue;
+          carriedProjectedDelta = round2(carriedProjectedDelta - inst.payment);
+        }
+      }
+    }
+  }
+
+  const openingBalance = customStartBalance !== null && Number.isFinite(Number(customStartBalance))
+    ? round2(Number(customStartBalance))
+    : round2(realOpeningBalance + carriedProjectedDelta);
+
+  // Saldo líquido real al día de hoy (referencia informativa)
+  let currentRealLiquidBalance = 0;
+  for (const tx of transactions) {
+    if (!tx.date || tx.date > todayISO) continue;
+    currentRealLiquidBalance = round2(currentRealLiquidBalance + getTxLiquidCashDelta(tx, accountMap));
+  }
+
+  // Inicializar días del mes (1..lastDay)
+  const days = [];
+  const dayMap = new Map();
+  for (let d = 1; d <= lastDay; d += 1) {
+    const iso = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    const bucket = {
+      day: d,
+      date: iso,
+      isToday: iso === todayISO,
+      isPast: iso < todayISO,
+      isFuture: iso > todayISO,
+      inflows: 0,
+      outflows: 0,
+      netDelta: 0,
+      startBalance: 0,
+      endBalance: 0,
+      entries: [],
+    };
+    days.push(bucket);
+    dayMap.set(iso, bucket);
+  }
+
+  // 1. Movimientos reales del mes
+  for (const tx of transactions) {
+    if (!tx.date || !tx.date.startsWith(monthISO)) continue;
+    const delta = getTxLiquidCashDelta(tx, accountMap);
+    if (Math.abs(delta) < 0.01) continue;
+    const bucket = dayMap.get(tx.date);
+    if (!bucket) continue;
+    bucket.entries.push({
+      id: tx.id,
+      source: 'real',
+      kind: delta >= 0 ? 'ingreso' : 'gasto',
+      concept: tx.concept || 'Movimiento real',
+      amount: Math.abs(delta),
+      date: tx.date,
+      txId: tx.id,
+      notes: tx.notes || '',
+    });
+  }
+
+  // 2. Reglas recurrentes proyectadas dentro del mes (solo fechas >= hoy y no generadas aún)
+  if (includeRecurring) {
+    for (const rule of recurringRules) {
+      if (rule.paused || !rule.startDate) continue;
+      const dAcc = accountMap.get(rule.debitAccountId);
+      const cAcc = accountMap.get(rule.creditAccountId);
+      const amt = round2(Number(rule.amount) || 0);
+      if (amt <= 0) continue;
+
+      let delta = 0;
+      if (isLiquidCashAccount(dAcc)) delta += amt;
+      if (isLiquidCashAccount(cAcc)) delta -= amt;
+      delta = round2(delta);
+      if (Math.abs(delta) < 0.01) continue;
+
+      const dates = getRecurringDueDates(rule, monthEndISO).filter((dt) => dt >= monthStartISO && dt <= monthEndISO);
+      for (const dt of dates) {
+        const execKey = `${rule.id}__${dt}`;
+        if (recurringExecs[execKey]) continue; // Ya existe como movimiento real
+        if (dt < todayISO) continue; // Fechas pasadas sin ejecutar no se inventan
+        const bucket = dayMap.get(dt);
+        if (!bucket) continue;
+        bucket.entries.push({
+          id: `proj_rec_${rule.id}_${dt}`,
+          source: 'recurrente',
+          kind: delta >= 0 ? 'ingreso' : 'gasto',
+          concept: `${rule.concept} (Recurrente)`,
+          amount: Math.abs(delta),
+          date: dt,
+          notes: RECURRING_FREQUENCIES[rule.frequency]?.label || '',
+        });
+      }
+    }
+  }
+
+  // 3. Cuotas pendientes de planes de amortización
+  if (includeAmortization) {
+    for (const plan of amortizationPlans) {
+      const sched = buildAmortizationSchedule(plan);
+      for (const inst of sched.installments) {
+        if (inst.paid || !inst.dueDate.startsWith(monthISO)) continue;
+        const bucket = dayMap.get(inst.dueDate);
+        if (!bucket) continue;
+        bucket.entries.push({
+          id: `proj_am_${plan.id}_${inst.number}`,
+          source: 'amortizacion',
+          kind: 'gasto',
+          concept: `${plan.name} (Cuota ${inst.number}/${sched.installments.length})`,
+          amount: inst.payment,
+          date: inst.dueDate,
+          notes: 'Pago programado de amortización',
+        });
+      }
+    }
+  }
+
+  // 4. Ingresos / Gastos manuales de Proyección (pasados o futuros)
+  for (const item of cashflowItems) {
+    if (!item.date || !item.date.startsWith(monthISO)) continue;
+    const bucket = dayMap.get(item.date);
+    if (!bucket) continue;
+    const amt = round2(Number(item.amount) || 0);
+    if (amt <= 0) continue;
+    bucket.entries.push({
+      id: item.id,
+      source: 'proyeccion',
+      kind: item.kind === 'ingreso' ? 'ingreso' : 'gasto',
+      concept: item.concept || (item.kind === 'ingreso' ? 'Ingreso proyectado' : 'Gasto proyectado'),
+      amount: amt,
+      date: item.date,
+      notes: item.notes || '',
+      cashflowItemId: item.id,
+    });
+  }
+
+  // Calcular saldo acumulado día por día
+  let running = openingBalance;
+  let totalInflows = 0;
+  let totalOutflows = 0;
+  let minBalance = openingBalance;
+  let minBalanceDay = null;
+  let maxBalance = openingBalance;
+  let maxBalanceDay = null;
+  let deficitDaysCount = 0;
+  let firstDeficitDay = null;
+
+  for (const day of days) {
+    day.startBalance = running;
+    for (const entry of day.entries) {
+      if (entry.kind === 'ingreso') {
+        day.inflows = round2(day.inflows + entry.amount);
+        totalInflows = round2(totalInflows + entry.amount);
+      } else {
+        day.outflows = round2(day.outflows + entry.amount);
+        totalOutflows = round2(totalOutflows + entry.amount);
+      }
+    }
+    day.netDelta = round2(day.inflows - day.outflows);
+    running = round2(running + day.netDelta);
+    day.endBalance = running;
+
+    if (minBalanceDay === null || day.endBalance < minBalance) {
+      minBalance = day.endBalance;
+      minBalanceDay = day;
+    }
+    if (maxBalanceDay === null || day.endBalance > maxBalance) {
+      maxBalance = day.endBalance;
+      maxBalanceDay = day;
+    }
+    if (day.endBalance < -0.005) {
+      deficitDaysCount += 1;
+      if (!firstDeficitDay) firstDeficitDay = day;
+    }
+  }
+
+  const endingBalance = running;
+  const netMonthFlow = round2(totalInflows - totalOutflows);
+  const maxShortfall = minBalance < 0 ? round2(Math.abs(minBalance)) : 0;
+
+  return {
+    monthISO,
+    monthStartISO,
+    monthEndISO,
+    startWeekdayOffset,
+    openingBalance,
+    realOpeningBalance,
+    currentRealLiquidBalance,
+    endingBalance,
+    totalInflows,
+    totalOutflows,
+    netMonthFlow,
+    minBalance,
+    minBalanceDay,
+    maxBalance,
+    maxBalanceDay,
+    deficitDaysCount,
+    firstDeficitDay,
+    maxShortfall,
+    days,
+  };
 }

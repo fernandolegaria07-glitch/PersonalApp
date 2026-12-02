@@ -16,6 +16,8 @@ export function getInitialState() {
     tasks: [],
     investments: [],
     investmentSales: [],
+    priceAlerts: [],
+    cashflowItems: [],
     marketQuotes: {},
     marketSettings: {
       usdMxn: 20.0,
@@ -107,6 +109,8 @@ export function sanitizeState(raw) {
     tasks: Array.isArray(raw.tasks) ? raw.tasks : [],
     investments: Array.isArray(raw.investments) ? raw.investments : [],
     investmentSales: Array.isArray(raw.investmentSales) ? raw.investmentSales : [],
+    priceAlerts: Array.isArray(raw.priceAlerts) ? raw.priceAlerts : [],
+    cashflowItems: Array.isArray(raw.cashflowItems) ? raw.cashflowItems : [],
     marketQuotes: raw.marketQuotes && typeof raw.marketQuotes === 'object' ? raw.marketQuotes : {},
     marketSettings: {
       usdMxn: Number(rawSettings.usdMxn) > 0 ? Number(rawSettings.usdMxn) : 20.0,
