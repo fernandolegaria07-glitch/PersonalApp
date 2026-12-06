@@ -66,6 +66,42 @@ const CRYPTO_COINGECKO_IDS = {
   USDC: 'usd-coin',
 };
 
+// Mapeo de claves comunes en GBM+ Trading México (BMV / SIC) hacia su símbolo exacto en Yahoo Finance (.MX)
+const BMV_SIC_SYMBOL_ALIASES = {
+  IVVPESO: 'IVVPESOISHRS.MX',
+  NAFTRAC: 'NAFTRACISHRS.MX',
+  MEXTRAC: 'MEXTRAC09.MX',
+  VMEX: 'VMEX19.MX',
+  WALMEX: 'WALMEX.MX',
+  AMX: 'AMXB.MX',
+  AMXL: 'AMXB.MX',
+  BIMBO: 'BIMBOA.MX',
+  FEMSA: 'FEMSAUBD.MX',
+  GMEXICO: 'GMEXICOB.MX',
+  BANORTE: 'GFNORTEO.MX',
+  GFNORTE: 'GFNORTEO.MX',
+  CEMEX: 'CEMEXCPO.MX',
+  FMTY14: 'FMTY14.MX',
+  FUNO11: 'FUNO11.MX',
+  FIBRAMQ12: 'FIBRAMQ12.MX',
+  GENIUS21: 'GENIUS21.MX',
+  SPLG: 'SPLG.MX',
+};
+
+export function normalizeProxyBaseUrl(raw) {
+  return String(raw || '').trim().replace(/\/+$/, '');
+}
+
+export function resolveSicYahooSymbols(ticker, currency = 'MXN') {
+  const clean = normalizeTicker(ticker);
+  if (!clean) return [];
+  if (currency !== 'MXN') return [clean];
+  if (clean.endsWith('.MX')) return [clean];
+  const alias = BMV_SIC_SYMBOL_ALIASES[clean];
+  if (alias) return [...new Set([alias, `${clean}.MX`, clean])];
+  return [`${clean}.MX`, clean];
+}
+
 export function normalizeTicker(raw) {
   return String(raw || '')
     .trim()
@@ -713,9 +749,27 @@ export function executeInvestmentSale(state, {
 }
 
 /**
- * Obtiene tipo de cambio USD/MXN en vivo (interbancario primero, CORS *, sin API key).
+ * Obtiene tipo de cambio USD/MXN en vivo (Yahoo MXN=X vía proxy SIC si existe, o interbancario ER-API).
  */
-export async function fetchUsdMxnRate() {
+export async function fetchUsdMxnRate(marketSettings = {}) {
+  const proxyBase = normalizeProxyBaseUrl(marketSettings?.sicProxyUrl);
+
+  // 0. Proxy SIC / Yahoo MXN=X (interbancario spot exacto)
+  if (proxyBase) {
+    try {
+      const res = await fetch(`${proxyBase}/fx`, {
+        signal: AbortSignal.timeout(6500),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        const rate = Number(data?.rate);
+        if (rate > 0) return { rate: round2(rate), source: 'Spot Interbancario (MXN=X)' };
+      }
+    } catch {
+      // Fallback below
+    }
+  }
+
   // 1. ExchangeRate-API (interbancario global preciso, CORS *)
   try {
     const res = await fetch('https://open.er-api.com/v6/latest/USD', {
@@ -744,21 +798,7 @@ export async function fetchUsdMxnRate() {
     // Fallback below
   }
 
-  // 3. Binance USDTMXN (tiempo real 24/7 por segundo, CORS *)
-  try {
-    const res = await fetch('https://api.binance.com/api/v3/ticker/price?symbol=USDTMXN', {
-      signal: AbortSignal.timeout(6000),
-    });
-    if (res.ok) {
-      const data = await res.json();
-      const rate = Number(data?.price);
-      if (rate > 0) return { rate: round2(rate), source: 'Spot 24/7 (Binance)' };
-    }
-  } catch {
-    // Fallback below
-  }
-
-  // 4. Frankfurter BCE (último respaldo)
+  // 3. Frankfurter BCE (respaldo interbancario oficial)
   try {
     const res = await fetch('https://api.frankfurter.app/latest?from=USD&to=MXN', {
       signal: AbortSignal.timeout(7000),
@@ -767,6 +807,20 @@ export async function fetchUsdMxnRate() {
       const data = await res.json();
       const rate = Number(data?.rates?.MXN);
       if (rate > 0) return { rate: round2(rate), source: 'Frankfurter (BCE)' };
+    }
+  } catch {
+    // Fallback below
+  }
+
+  // 4. Binance USDTMXN (último respaldo 24/7)
+  try {
+    const res = await fetch('https://api.binance.com/api/v3/ticker/price?symbol=USDTMXN', {
+      signal: AbortSignal.timeout(6000),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      const rate = Number(data?.price);
+      if (rate > 0) return { rate: round2(rate), source: 'Spot 24/7 (Binance)' };
     }
   } catch {
     // Offline
@@ -835,14 +889,50 @@ async function fetchCryptoQuote(ticker) {
 }
 
 /**
- * Obtiene precio real de Acciones, ETFs y FIBRAs usando Finnhub o Twelve Data (CORS *).
+ * Obtiene precio real de Acciones, ETFs y FIBRAs:
+ * 1. Proxy SIC México / BMV (Yahoo Finance .MX en MXN directo, igual que GBM+ Trading México)
+ * 2. Twelve Data (EE. UU. y BMV en planes superiores)
+ * 3. Finnhub (EE. UU. en USD convertido a MXN)
  */
 async function fetchEquityQuote(ticker, currency, marketSettings = {}) {
   const clean = normalizeTicker(ticker);
+  const proxyBase = normalizeProxyBaseUrl(marketSettings?.sicProxyUrl);
   const finnhubKey = String(marketSettings?.finnhubKey || '').trim();
   const twelveDataKey = String(marketSettings?.twelveDataKey || '').trim();
 
-  // 1. Twelve Data (excelente para EE. UU. y Bolsa Mexicana BMV)
+  // 1. Proxy SIC México / BMV (precio directo de la Bolsa Mexicana en pesos, sin API key)
+  if (proxyBase) {
+    const candidates = resolveSicYahooSymbols(clean, currency);
+    for (const sym of candidates) {
+      try {
+        const res = await fetch(
+          `${proxyBase}/quote?symbol=${encodeURIComponent(sym)}`,
+          { signal: AbortSignal.timeout(7000) }
+        );
+        if (res.ok) {
+          const data = await res.json();
+          const price = Number(data?.price);
+          const changePct = Number(data?.changePct);
+          if (price > 0) {
+            const apiCurrency = String(data?.currency || '').toUpperCase();
+            const isMexico = apiCurrency === 'MXN' || sym.endsWith('.MX');
+            return {
+              price,
+              changePct: Number.isFinite(changePct) ? round2(changePct) : null,
+              currency: isMexico ? 'MXN' : 'USD',
+              source: 'live',
+              provider: isMexico ? 'BMV / SIC' : 'Yahoo (EE. UU.)',
+              resolvedSymbol: data?.symbol || sym,
+            };
+          }
+        }
+      } catch {
+        // Try next candidate
+      }
+    }
+  }
+
+  // 2. Twelve Data (EE. UU. y BMV)
   if (twelveDataKey) {
     const candidates = currency === 'MXN' && !clean.includes(':') && !clean.includes('.')
       ? [`${clean}:BMV`, clean]
@@ -856,7 +946,7 @@ async function fetchEquityQuote(ticker, currency, marketSettings = {}) {
         );
         if (res.ok) {
           const data = await res.json();
-          const price = Number(data?.close || data?.price);
+          const price = Number(data?.price || data?.close);
           const changePct = Number(data?.percent_change);
           if (price > 0) {
             const apiCurrency = String(data?.currency || '').toUpperCase();
@@ -875,7 +965,7 @@ async function fetchEquityQuote(ticker, currency, marketSettings = {}) {
     }
   }
 
-  // 2. Finnhub (60 consultas/min gratis para acciones y ETFs de EE. UU. — cotiza en USD)
+  // 3. Finnhub (60 consultas/min gratis para acciones y ETFs de EE. UU. — cotiza en USD)
   if (finnhubKey) {
     try {
       const res = await fetch(
@@ -916,7 +1006,7 @@ export async function refreshAllMarketData(investments = [], marketQuotes = {}, 
   const failedTickers = [];
 
   // 1. Tipo de cambio USD/MXN
-  const fx = await fetchUsdMxnRate();
+  const fx = await fetchUsdMxnRate(updatedSettings);
   if (fx && fx.rate > 0) {
     updatedSettings.usdMxn = fx.rate;
     updatedSettings.usdMxnUpdatedAt = Date.now();
@@ -935,7 +1025,8 @@ export async function refreshAllMarketData(investments = [], marketQuotes = {}, 
     }
   }
 
-  const hasEquityKey = Boolean(
+  const hasEquitySource = Boolean(
+    normalizeProxyBaseUrl(updatedSettings.sicProxyUrl) ||
     String(updatedSettings.finnhubKey || '').trim() ||
     String(updatedSettings.twelveDataKey || '').trim()
   );
@@ -951,7 +1042,7 @@ export async function refreshAllMarketData(investments = [], marketQuotes = {}, 
           failedTickers.push(item.ticker);
         }
       } else {
-        if (!hasEquityKey) {
+        if (!hasEquitySource) {
           skippedEquitiesNeedKey += 1;
           return;
         }
@@ -1151,7 +1242,36 @@ async function fetchAssetHistoricalSeries(ticker, assetType, currency, marketSet
     return null;
   }
 
-  // Acciones / ETFs / FIBRAs con Twelve Data (soporta EE. UU. y BMV)
+  // 1. Proxy SIC México / BMV (cierres diarios reales en MXN hasta 1 año, igual que GBM+)
+  const proxyBase = normalizeProxyBaseUrl(marketSettings?.sicProxyUrl);
+  if (proxyBase) {
+    const candidates = resolveSicYahooSymbols(clean, currency);
+    for (const sym of candidates) {
+      try {
+        const res = await fetch(
+          `${proxyBase}/history?symbol=${encodeURIComponent(sym)}&range=1y`,
+          { signal: AbortSignal.timeout(8000) }
+        );
+        if (res.ok) {
+          const data = await res.json();
+          if (data?.closes && Object.keys(data.closes).length > 0) {
+            const apiCurr = String(data.currency || '').toUpperCase();
+            const isMexico = apiCurr === 'MXN' || sym.endsWith('.MX');
+            return {
+              currency: isMexico ? 'MXN' : 'USD',
+              provider: isMexico ? 'BMV / SIC' : 'Yahoo (EE. UU.)',
+              updatedAt: Date.now(),
+              closes: data.closes,
+            };
+          }
+        }
+      } catch {
+        // Try next symbol candidate
+      }
+    }
+  }
+
+  // 2. Acciones / ETFs / FIBRAs con Twelve Data (respaldo)
   const twelveDataKey = String(marketSettings?.twelveDataKey || '').trim();
   if (twelveDataKey) {
     const candidates = currency === 'MXN' && !clean.includes(':') && !clean.includes('.')

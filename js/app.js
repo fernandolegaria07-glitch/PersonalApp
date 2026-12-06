@@ -282,7 +282,7 @@ async function maybeAutoRefreshFx() {
   const last = appState.marketSettings?.usdMxnUpdatedAt || 0;
   const fifteenMins = 15 * 60 * 1000;
   if (Date.now() - last < fifteenMins) return;
-  const fx = await fetchUsdMxnRate();
+  const fx = await fetchUsdMxnRate(appState.marketSettings);
   if (fx && fx.rate > 0) {
     appState.marketSettings.usdMxn = fx.rate;
     appState.marketSettings.usdMxnUpdatedAt = Date.now();
@@ -1791,7 +1791,9 @@ async function handleRefreshMarketQuotes() {
 
 function renderInversiones() {
   const portfolio = computePortfolioSummary(appState.investments, appState.marketQuotes, appState.marketSettings);
+  const hasSicProxy = Boolean(String(appState.marketSettings?.sicProxyUrl || '').trim());
   const hasEquityApi = Boolean(
+    hasSicProxy ||
     String(appState.marketSettings?.finnhubKey || '').trim() ||
     String(appState.marketSettings?.twelveDataKey || '').trim()
   );
@@ -2152,7 +2154,7 @@ function renderInvPortfolioHTML(portfolio, hasEquityApi) {
       </div>
       <div class="inv-fx-bar">
         <span>💱 USD/MXN: <strong class="num">$${portfolio.usdMxn.toFixed(2)}</strong></span>
-        <span>${hasEquityApi ? '🟢 API Bolsa conectada' : '⚡ Cripto y FX en vivo · Bolsa opcional'}</span>
+        <span>${String(appState.marketSettings?.sicProxyUrl || '').trim() ? '🇲🇽 BMV / SIC en MXN activo' : (hasEquityApi ? '🟢 API Bolsa EE. UU. conectada' : '⚡ Cripto y FX en vivo · Bolsa opcional')}</span>
       </div>
     </section>
 
@@ -3748,27 +3750,28 @@ function openMarketApiModal() {
     </div>
 
     <div class="ios-guide" style="margin-bottom:14px;">
-      <strong>¿Qué funciona automático sin clave?</strong><br>
-      • 💱 Tipo de cambio <strong>USD/MXN</strong> en vivo.<br>
-      • ₿ <strong>Criptomonedas</strong> (BTC, ETH, SOL, etc.) en vivo.<br>
-      • 🏛️ <strong>CETES / SOFIPOs</strong> (cálculo diario con tu tasa anual).<br><br>
-      <strong>Para acciones y ETFs reales en vivo (AAPL, VOO, NVDA, WALMEX...):</strong><br>
-      Pega abajo una clave gratuita (se guarda solo en tu celular):<br>
-      • <strong>Finnhub</strong> (<a href="https://finnhub.io/register" target="_blank" rel="noopener" style="color:var(--accent);">finnhub.io</a>): gratis, 60 consultas/min (EE. UU.).<br>
-      • <strong>Twelve Data</strong> (<a href="https://twelvedata.com/register" target="_blank" rel="noopener" style="color:var(--accent);">twelvedata.com</a>): gratis, EE. UU. y Bolsa Mexicana (BMV).
+      <strong>🇲🇽 Para GBM+ Trading México (SIC / BMV en pesos):</strong><br>
+      Las APIs gratuitas de Finnhub y Twelve Data solo cotizan en EE. UU. (USD). Para ver <strong>precios reales del SIC en MXN</strong> (<code>VOO.MX</code>, <code>NVDA.MX</code>, <code>IVVPESOISHRS.MX</code>) e histórico real de 1 año en tu gráfica, pega tu <strong>Proxy gratuito de Cloudflare Workers</strong> (código listo en <code>cloudflare-worker/sic-proxy.js</code>, $0/mes, sin API keys).<br><br>
+      <strong>Respaldo opcional (EE. UU. en USD convertido a MXN):</strong><br>
+      • <strong>Finnhub</strong> (<a href="https://finnhub.io/register" target="_blank" rel="noopener" style="color:var(--accent);">finnhub.io</a>): gratis, 60 consultas/min.<br>
+      • <strong>Twelve Data</strong> (<a href="https://twelvedata.com/register" target="_blank" rel="noopener" style="color:var(--accent);">twelvedata.com</a>): gratis para EE. UU.
     </div>
 
     <form id="market-api-form">
+      <div class="form-group">
+        <label class="form-label" for="api-sic-proxy">🇲🇽 URL Proxy SIC México / BMV (Recomendado · Gratis)</label>
+        <input id="api-sic-proxy" class="input" type="url" placeholder="https://tu-proxy.tu-usuario.workers.dev" autocomplete="off" value="${escapeHTML(s.sicProxyUrl || '')}" />
+      </div>
       <div class="form-group">
         <label class="form-label" for="api-usdmxn">Tipo de cambio USD/MXN (respaldo offline)</label>
         <input id="api-usdmxn" class="input num" type="number" inputmode="decimal" step="0.01" min="1" required value="${Number(s.usdMxn || 20).toFixed(2)}" />
       </div>
       <div class="form-group">
-        <label class="form-label" for="api-finnhub">API Key de Finnhub (opcional · EE. UU.)</label>
+        <label class="form-label" for="api-finnhub">API Key de Finnhub (respaldo EE. UU.)</label>
         <input id="api-finnhub" class="input" type="text" placeholder="Pega tu API key de finnhub.io" autocomplete="off" value="${escapeHTML(s.finnhubKey || '')}" />
       </div>
       <div class="form-group">
-        <label class="form-label" for="api-twelvedata">API Key de Twelve Data (opcional · EE. UU. + BMV)</label>
+        <label class="form-label" for="api-twelvedata">API Key de Twelve Data (respaldo EE. UU.)</label>
         <input id="api-twelvedata" class="input" type="text" placeholder="Pega tu API key de twelvedata.com" autocomplete="off" value="${escapeHTML(s.twelveDataKey || '')}" />
       </div>
       <button class="btn btn-primary" type="submit">Guardar y actualizar precios</button>
@@ -3779,9 +3782,11 @@ function openMarketApiModal() {
   document.getElementById('market-api-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const usdMxn = Number(document.getElementById('api-usdmxn').value) || 20;
+    const sicProxyUrl = document.getElementById('api-sic-proxy').value.trim().replace(/\/+$/, '');
     appState.marketSettings = {
       ...appState.marketSettings,
       usdMxn,
+      sicProxyUrl,
       finnhubKey: document.getElementById('api-finnhub').value.trim(),
       twelveDataKey: document.getElementById('api-twelvedata').value.trim(),
     };
