@@ -2154,7 +2154,7 @@ function renderInvPortfolioHTML(portfolio, hasEquityApi) {
       </div>
       <div class="inv-fx-bar">
         <span>💱 USD/MXN: <strong class="num">$${portfolio.usdMxn.toFixed(2)}</strong></span>
-        <span>${String(appState.marketSettings?.sicProxyUrl || '').trim() ? '🇲🇽 BMV / SIC en MXN activo' : (hasEquityApi ? '🟢 API Bolsa EE. UU. conectada' : '⚡ Cripto y FX en vivo · Bolsa opcional')}</span>
+        <span>${String(appState.marketSettings?.sicProxyUrl || '').trim() ? '🇲🇽 BMV/SIC (MXN) y 🇺🇸 EE. UU. (USD) activos' : (hasEquityApi ? '🟢 API Bolsa EE. UU. conectada' : '⚡ Cripto y FX en vivo · Bolsa opcional')}</span>
       </div>
     </section>
 
@@ -3750,11 +3750,12 @@ function openMarketApiModal() {
     </div>
 
     <div class="ios-guide" style="margin-bottom:14px;">
-      <strong>🇲🇽 Para GBM+ Trading México (SIC / BMV en pesos):</strong><br>
-      Las APIs gratuitas de Finnhub y Twelve Data solo cotizan en EE. UU. (USD). Para ver <strong>precios reales del SIC en MXN</strong> (<code>VOO.MX</code>, <code>NVDA.MX</code>, <code>IVVPESOISHRS.MX</code>) e histórico real de 1 año en tu gráfica, pega tu <strong>Proxy gratuito de Cloudflare Workers</strong> (código listo en <code>cloudflare-worker/sic-proxy.js</code>, $0/mes, sin API keys).<br><br>
-      <strong>Respaldo opcional (EE. UU. en USD convertido a MXN):</strong><br>
-      • <strong>Finnhub</strong> (<a href="https://finnhub.io/register" target="_blank" rel="noopener" style="color:var(--accent);">finnhub.io</a>): gratis, 60 consultas/min.<br>
-      • <strong>Twelve Data</strong> (<a href="https://twelvedata.com/register" target="_blank" rel="noopener" style="color:var(--accent);">twelvedata.com</a>): gratis para EE. UU.
+      <strong>🟢 Ya viene conectado por defecto (sin API keys):</strong><br>
+      • Si registras un activo en <strong>MXN</strong> → consulta directo <strong>Bolsa Mexicana / SIC</strong> (<code>.MX</code>, igual que GBM+ Trading México).<br>
+      • Si registras un activo en <strong>USD</strong> → consulta directo <strong>NYSE / NASDAQ (EE. UU.)</strong> y convierte el total con el dólar spot (<code>MXN=X</code>).<br>
+      • ₿ <strong>Cripto</strong> (Binance / CoinGecko) y 🏛️ <strong>CETES / SOFIPOs</strong> automáticos.<br><br>
+      <strong>Respaldo opcional (solo si algún día quieres agregar claves extra):</strong><br>
+      Finnhub o Twelve Data.
     </div>
 
     <form id="market-api-form">

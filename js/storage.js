@@ -15,6 +15,7 @@ import {
 } from './sqlite-db.js';
 
 const STORAGE_KEY = 'balancet_pwa_state_v1';
+export const DEFAULT_SIC_PROXY_URL = 'https://balance-sic.fernando-fapp.workers.dev';
 let storageEngine = 'localstorage'; // 'sqlite' | 'localstorage'
 
 export function getInitialState() {
@@ -35,7 +36,7 @@ export function getInitialState() {
       usdMxn: 20.0,
       usdMxnUpdatedAt: null,
       usdMxnSource: 'Referencia',
-      sicProxyUrl: '',
+      sicProxyUrl: DEFAULT_SIC_PROXY_URL,
       finnhubKey: '',
       twelveDataKey: '',
     },
@@ -218,7 +219,10 @@ export function sanitizeState(raw) {
       usdMxn: Number(rawSettings.usdMxn) > 0 ? Number(rawSettings.usdMxn) : 20.0,
       usdMxnUpdatedAt: rawSettings.usdMxnUpdatedAt || null,
       usdMxnSource: rawSettings.usdMxnSource || 'Referencia',
-      sicProxyUrl: typeof rawSettings.sicProxyUrl === 'string' ? rawSettings.sicProxyUrl : '',
+      sicProxyUrl:
+        typeof rawSettings.sicProxyUrl === 'string' && rawSettings.sicProxyUrl.trim()
+          ? rawSettings.sicProxyUrl.trim()
+          : DEFAULT_SIC_PROXY_URL,
       finnhubKey: typeof rawSettings.finnhubKey === 'string' ? rawSettings.finnhubKey : '',
       twelveDataKey: typeof rawSettings.twelveDataKey === 'string' ? rawSettings.twelveDataKey : '',
     },
