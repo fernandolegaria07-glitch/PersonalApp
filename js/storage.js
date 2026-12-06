@@ -1,11 +1,21 @@
 /**
- * Persistencia local (LocalStorage) + Respaldo / Restauración JSON completa (CU-03, CU-05)
- * 100% en el dispositivo, retrocompatible con versiones anteriores.
+ * Persistencia local con SQLite (sql.js WASM + IndexedDB, sin límite de 5 MB)
+ * + migración automática desde localStorage + Respaldo / Restauración JSON y .sqlite.
+ * 100% en el dispositivo, privado y offline.
  */
 import { DEFAULT_ACCOUNTS, getNextAccountCode } from './accounting.js';
 import { DEFAULT_PRESETS } from './finance-modules.js';
+import {
+  initSQLiteEngine,
+  isSQLiteReady,
+  persistStateToSQLite,
+  exportActiveSQLiteBytes,
+  parseSQLiteBackupBytes,
+  getSQLiteDiagnostics,
+} from './sqlite-db.js';
 
 const STORAGE_KEY = 'balancet_pwa_state_v1';
+let storageEngine = 'localstorage'; // 'sqlite' | 'localstorage'
 
 export function getInitialState() {
   return {
@@ -19,6 +29,8 @@ export function getInitialState() {
     priceAlerts: [],
     cashflowItems: [],
     marketQuotes: {},
+    portfolioHistory: [],
+    marketHistory: {},
     marketSettings: {
       usdMxn: 20.0,
       usdMxnUpdatedAt: null,
@@ -36,19 +48,81 @@ export function getInitialState() {
   };
 }
 
-export function loadState() {
+function readLegacyLocalStorage() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return getInitialState();
-    const parsed = JSON.parse(raw);
-    return sanitizeState(parsed);
+    if (!raw) return null;
+    return JSON.parse(raw);
   } catch (err) {
-    console.error('Error cargando estado local:', err);
-    return getInitialState();
+    console.error('Error leyendo respaldo previo en localStorage:', err);
+    return null;
+  }
+}
+
+export function loadState() {
+  const parsed = readLegacyLocalStorage();
+  if (!parsed) return getInitialState();
+  return sanitizeState(parsed);
+}
+
+/**
+ * Inicializa la base de datos SQLite en IndexedDB y migra automáticamente
+ * cualquier dato existente en localStorage sin pérdida de información.
+ */
+export async function initStorage() {
+  try {
+    const { hasStoredDb, rawState } = await initSQLiteEngine();
+    storageEngine = 'sqlite';
+
+    if (hasStoredDb && rawState) {
+      const sanitized = sanitizeState(rawState);
+      return { state: sanitized, engine: 'sqlite', migrated: false };
+    }
+
+    // Primera ejecución en SQLite: migrar desde localStorage si había datos
+    const legacy = readLegacyLocalStorage();
+    const initialState = legacy ? sanitizeState(legacy) : getInitialState();
+    await persistStateToSQLite(initialState);
+
+    if (legacy) {
+      try {
+        // Liberar el espacio de localStorage una vez confirmada la escritura en IndexedDB
+        localStorage.removeItem(STORAGE_KEY);
+      } catch {
+        // Ignore cleanup failure
+      }
+    }
+
+    return {
+      state: initialState,
+      engine: 'sqlite',
+      migrated: Boolean(legacy),
+    };
+  } catch (err) {
+    console.warn('No se pudo iniciar SQLite WASM; usando respaldo en localStorage:', err);
+    storageEngine = 'localstorage';
+    return {
+      state: loadState(),
+      engine: 'localstorage',
+      migrated: false,
+      error: err,
+    };
   }
 }
 
 export function saveState(state) {
+  if (storageEngine === 'sqlite' && isSQLiteReady()) {
+    try {
+      persistStateToSQLite(state).catch((err) => {
+        console.error('Error guardando SQLite en IndexedDB:', err);
+      });
+      return true;
+    } catch (err) {
+      console.error('Error serializando estado en SQLite:', err);
+      return false;
+    }
+  }
+
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     return true;
@@ -56,6 +130,31 @@ export function saveState(state) {
     console.error('Error guardando estado local:', err);
     return false;
   }
+}
+
+export function getStorageInfo() {
+  if (storageEngine === 'sqlite' && isSQLiteReady()) {
+    const diag = getSQLiteDiagnostics();
+    return {
+      engine: 'sqlite',
+      label: 'SQLite (WASM) + IndexedDB',
+      sizeBytes: diag.sizeBytes,
+      counts: diag.counts,
+    };
+  }
+  let sizeBytes = 0;
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY) || '';
+    sizeBytes = new Blob([raw]).size;
+  } catch {
+    sizeBytes = 0;
+  }
+  return {
+    engine: 'localstorage',
+    label: 'LocalStorage (respaldo)',
+    sizeBytes,
+    counts: null,
+  };
 }
 
 export function sanitizeState(raw) {
@@ -112,6 +211,8 @@ export function sanitizeState(raw) {
     priceAlerts: Array.isArray(raw.priceAlerts) ? raw.priceAlerts : [],
     cashflowItems: Array.isArray(raw.cashflowItems) ? raw.cashflowItems : [],
     marketQuotes: raw.marketQuotes && typeof raw.marketQuotes === 'object' ? raw.marketQuotes : {},
+    portfolioHistory: Array.isArray(raw.portfolioHistory) ? raw.portfolioHistory : [],
+    marketHistory: raw.marketHistory && typeof raw.marketHistory === 'object' ? raw.marketHistory : {},
     marketSettings: {
       usdMxn: Number(rawSettings.usdMxn) > 0 ? Number(rawSettings.usdMxn) : 20.0,
       usdMxnUpdatedAt: rawSettings.usdMxnUpdatedAt || null,
@@ -126,6 +227,21 @@ export function sanitizeState(raw) {
     amortizationPlans: Array.isArray(raw.amortizationPlans) ? raw.amortizationPlans : [],
     alerts: Array.isArray(raw.alerts) ? raw.alerts : [],
     closedPeriods: Array.isArray(raw.closedPeriods) ? raw.closedPeriods : [],
+  };
+}
+
+function buildBackupSummary(sanitized, exportedAt = null) {
+  return {
+    accounts: sanitized.accounts.length,
+    transactions: sanitized.transactions.length,
+    budgets: sanitized.budgets.length,
+    recurringRules: sanitized.recurringRules.length,
+    amortizationPlans: sanitized.amortizationPlans.length,
+    alerts: sanitized.alerts.length,
+    closedPeriods: sanitized.closedPeriods.length,
+    investments: sanitized.investments.length,
+    tasks: sanitized.tasks.length,
+    exportedAt,
   };
 }
 
@@ -148,6 +264,20 @@ export function exportBackupJSON(state) {
   URL.revokeObjectURL(url);
 }
 
+export function exportBackupSQLite(state) {
+  const bytes = exportActiveSQLiteBytes(state);
+  const blob = new Blob([bytes], { type: 'application/vnd.sqlite3' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  const dateStamp = new Date().toISOString().slice(0, 10);
+  a.href = url;
+  a.download = `balancet-db-${dateStamp}.sqlite`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
 export function parseBackupJSON(text) {
   const parsed = JSON.parse(text);
   const candidate = parsed?.data && typeof parsed.data === 'object' ? parsed.data : parsed;
@@ -159,18 +289,19 @@ export function parseBackupJSON(text) {
   }
   const sanitized = sanitizeState(candidate);
   return {
+    format: 'json',
     state: sanitized,
-    summary: {
-      accounts: sanitized.accounts.length,
-      transactions: sanitized.transactions.length,
-      budgets: sanitized.budgets.length,
-      recurringRules: sanitized.recurringRules.length,
-      amortizationPlans: sanitized.amortizationPlans.length,
-      alerts: sanitized.alerts.length,
-      closedPeriods: sanitized.closedPeriods.length,
-      investments: sanitized.investments.length,
-      tasks: sanitized.tasks.length,
-      exportedAt: parsed?.exportedAt || null,
-    },
+    summary: buildBackupSummary(sanitized, parsed?.exportedAt || null),
+  };
+}
+
+export async function parseBackupSQLite(arrayBuffer) {
+  const bytes = arrayBuffer instanceof Uint8Array ? arrayBuffer : new Uint8Array(arrayBuffer);
+  const rawState = await parseSQLiteBackupBytes(bytes);
+  const sanitized = sanitizeState(rawState);
+  return {
+    format: 'sqlite',
+    state: sanitized,
+    summary: buildBackupSummary(sanitized, null),
   };
 }

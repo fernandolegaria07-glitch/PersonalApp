@@ -188,7 +188,7 @@
       </nav>
 
       <div class="drawer-footer">
-        <div>100% privado · Guardado local</div>
+        <div>100% privado · SQLite local</div>
       </div>
     </aside>
   </div>
@@ -201,9 +201,11 @@
   <!-- Toast Feedback -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <!-- Hidden file input for JSON restore -->
+  <!-- Hidden file inputs for JSON and SQLite restore -->
   <input id="backup-file-input" type="file" accept="application/json,.json" class="hidden" />
+  <input id="sqlite-file-input" type="file" class="hidden" />
 
+  <script src="./vendor/sql-wasm.js"></script>
   <script type="module" src="./js/app.js"></script>
 </body>
 </html>

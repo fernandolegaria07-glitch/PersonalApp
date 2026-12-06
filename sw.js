@@ -1,14 +1,17 @@
-const CACHE_NAME = 'balancet-cache-v11';
+const CACHE_NAME = 'balancet-cache-v13';
 const ASSETS = [
   './',
   './index.html',
   './manifest.webmanifest',
   './css/styles.css',
+  './vendor/sql-wasm.js',
+  './vendor/sql-wasm.wasm',
   './js/app.js',
   './js/accounting.js',
   './js/finance-modules.js',
   './js/views-extra.js',
   './js/investments.js',
+  './js/sqlite-db.js',
   './js/storage.js',
   './icons/icon.svg',
   './icons/apple-touch-icon.png',
@@ -34,15 +37,26 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
+
+  const url = new URL(event.request.url);
+  // No interceptar APIs externas (bolsa, cripto, tipo de cambio)
+  if (url.origin !== self.location.origin) return;
+
+  // Stale-while-revalidate para carga instantánea y actualización en segundo plano
   event.respondWith(
-    fetch(event.request)
-      .then((response) => {
-        if (response && response.status === 200 && response.type === 'basic') {
-          const copy = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
-        }
-        return response;
+    caches.open(CACHE_NAME).then((cache) =>
+      cache.match(event.request).then((cached) => {
+        const networkFetch = fetch(event.request)
+          .then((response) => {
+            if (response && response.status === 200 && response.type === 'basic') {
+              cache.put(event.request, response.clone());
+            }
+            return response;
+          })
+          .catch(() => cached);
+
+        return cached || networkFetch;
       })
-      .catch(() => caches.match(event.request))
+    )
   );
 });

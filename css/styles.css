@@ -1912,6 +1912,129 @@ button, input, select, textarea {
   opacity: 0.92;
 }
 
+/* Gráfica interactiva de portafolio estilo GBM+ */
+.inv-hero-delta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 720;
+  background: rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.inv-hero-delta.up {
+  background: rgba(52, 211, 153, 0.22);
+  color: #d1fae5;
+}
+
+.inv-hero-delta.down {
+  background: rgba(251, 113, 133, 0.26);
+  color: #ffe4e6;
+}
+
+.inv-chart-wrap {
+  position: relative;
+  margin: 12px -4px 4px;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.inv-chart-canvas {
+  position: relative;
+  width: 100%;
+  height: 136px;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.inv-chart-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.inv-chart-tooltip {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform: translateX(-50%);
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.86);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.28);
+  opacity: 0;
+  transition: opacity 0.12s ease;
+  z-index: 3;
+}
+
+.inv-chart-tooltip.visible {
+  opacity: 1;
+}
+
+.inv-chart-axis {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 2px 4px 0;
+  font-size: 10.5px;
+  opacity: 0.72;
+}
+
+.inv-range-bar {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 5px;
+  margin-top: 10px;
+  padding: 4px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.22);
+}
+
+.inv-range-btn {
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.8);
+  font-size: 12px;
+  font-weight: 700;
+  padding: 6px 4px;
+  border-radius: 9px;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, transform 0.1s ease;
+}
+
+.inv-range-btn:active {
+  transform: scale(0.95);
+}
+
+.inv-range-btn.active {
+  background: rgba(255, 255, 255, 0.24);
+  color: #ffffff;
+  font-weight: 820;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.16);
+}
+
+.inv-chart-hint {
+  margin-top: 7px;
+  font-size: 10.8px;
+  opacity: 0.76;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 .inv-action-row {
   display: grid;
   grid-template-columns: 1fr 1fr auto;

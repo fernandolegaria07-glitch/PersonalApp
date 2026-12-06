@@ -2,7 +2,24 @@
  * Motor de Inversiones, Cotizaciones en Vivo y Reporte Mensual
  * Soporta: Acciones, ETFs, FIBRAs, Criptomonedas y Renta Fija (CETES / SOFIPOs).
  */
-import { round2, formatCurrency, getTodayISO, getCurrentMonthISO, parseLocalDate, buildTAccounts } from './accounting.js';
+import {
+  round2,
+  formatCurrency,
+  getTodayISO,
+  getCurrentMonthISO,
+  parseLocalDate,
+  formatLocalDateISO,
+  addDaysISO,
+  buildTAccounts,
+} from './accounting.js';
+
+export const PORTFOLIO_CHART_RANGES = [
+  { key: '1S', label: '1S', fullLabel: 'Última semana', days: 7 },
+  { key: '1M', label: '1M', fullLabel: 'Último mes', days: 30 },
+  { key: '3M', label: '3M', fullLabel: 'Últimos 3 meses', days: 90 },
+  { key: '1A', label: '1A', fullLabel: 'Último año', days: 365 },
+  { key: 'todo', label: 'Todo', fullLabel: 'Todo el historial', days: null },
+];
 
 export const ASSET_TYPES = {
   accion: { label: 'Acción', plural: 'Acciones', icon: '🏢', color: '#0a84ff', badgeBg: 'rgba(10, 132, 255, 0.14)' },
@@ -1041,4 +1058,431 @@ export function evaluatePriceAlerts(priceAlerts = [], investments = [], marketQu
   }
 
   return { evaluated, triggeredActive };
+}
+
+/* =========================================================
+   HISTORIAL DE PORTAFOLIO Y PRECIOS PARA GRÁFICA INTERACTIVA
+   ========================================================= */
+
+/**
+ * Registra o actualiza el snapshot diario del valor actual del portafolio.
+ * Permite construir historial real día a día en SQLite conforme suben/bajan los precios.
+ */
+export function recordPortfolioSnapshot(state) {
+  if (!state) return false;
+  if (!Array.isArray(state.portfolioHistory)) state.portfolioHistory = [];
+
+  const portfolio = computePortfolioSummary(
+    state.investments || [],
+    state.marketQuotes || {},
+    state.marketSettings || {}
+  );
+
+  if (portfolio.holdings.length === 0 && state.portfolioHistory.length === 0) {
+    return false;
+  }
+
+  const today = getTodayISO();
+  const nextSnap = {
+    date: today,
+    totalValueMXN: portfolio.totalCurrentValueMXN,
+    totalInvestedMXN: portfolio.totalInvestedMXN,
+    usdMxn: portfolio.usdMxn,
+    timestamp: Date.now(),
+  };
+
+  const idx = state.portfolioHistory.findIndex((s) => s.date === today);
+  if (idx >= 0) {
+    const prev = state.portfolioHistory[idx];
+    const unchanged =
+      Math.abs((Number(prev.totalValueMXN) || 0) - nextSnap.totalValueMXN) < 0.01 &&
+      Math.abs((Number(prev.totalInvestedMXN) || 0) - nextSnap.totalInvestedMXN) < 0.01 &&
+      Math.abs((Number(prev.usdMxn) || 0) - nextSnap.usdMxn) < 0.01;
+    if (unchanged) return false;
+    state.portfolioHistory[idx] = nextSnap;
+  } else {
+    state.portfolioHistory.push(nextSnap);
+  }
+
+  state.portfolioHistory.sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+  if (state.portfolioHistory.length > 1825) {
+    state.portfolioHistory = state.portfolioHistory.slice(-1825);
+  }
+  return true;
+}
+
+/**
+ * Obtiene cierres diarios históricos reales (hasta 1 año) para cripto (Binance sin API key)
+ * o acciones/ETFs/FIBRAs (Twelve Data si hay clave configurada).
+ */
+async function fetchAssetHistoricalSeries(ticker, assetType, currency, marketSettings = {}) {
+  const clean = normalizeTicker(ticker);
+  if (!clean || assetType === 'renta_fija') return null;
+
+  if (assetType === 'cripto') {
+    const coin = clean.replace(/-USD$|USDT$|USD$/, '');
+    if (coin === 'USDT' || coin === 'USDC') return null;
+    try {
+      const res = await fetch(
+        `https://api.binance.com/api/v3/klines?symbol=${encodeURIComponent(coin)}USDT&interval=1d&limit=365`,
+        { signal: AbortSignal.timeout(7000) }
+      );
+      if (res.ok) {
+        const rows = await res.json();
+        if (Array.isArray(rows) && rows.length > 0) {
+          const closes = {};
+          for (const row of rows) {
+            const openMs = Number(row[0]);
+            const closePrice = Number(row[4]);
+            if (openMs > 0 && closePrice > 0) {
+              const dt = new Date(openMs);
+              const iso = `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(dt.getUTCDate()).padStart(2, '0')}`;
+              closes[iso] = closePrice;
+            }
+          }
+          if (Object.keys(closes).length > 0) {
+            return { currency: 'USD', provider: 'Binance', updatedAt: Date.now(), closes };
+          }
+        }
+      }
+    } catch {
+      // Offline or unsupported pair
+    }
+    return null;
+  }
+
+  // Acciones / ETFs / FIBRAs con Twelve Data (soporta EE. UU. y BMV)
+  const twelveDataKey = String(marketSettings?.twelveDataKey || '').trim();
+  if (twelveDataKey) {
+    const candidates = currency === 'MXN' && !clean.includes(':') && !clean.includes('.')
+      ? [`${clean}:BMV`, clean]
+      : [clean.replace(/\.MX$/i, ':BMV')];
+
+    for (const tdSymbol of candidates) {
+      try {
+        const res = await fetch(
+          `https://api.twelvedata.com/time_series?symbol=${encodeURIComponent(tdSymbol)}&interval=1day&outputsize=365&apikey=${encodeURIComponent(twelveDataKey)}`,
+          { signal: AbortSignal.timeout(8000) }
+        );
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data?.values) && data.values.length > 0) {
+            const closes = {};
+            for (const bar of data.values) {
+              const iso = String(bar?.datetime || '').slice(0, 10);
+              const closePrice = Number(bar?.close);
+              if (iso.length === 10 && closePrice > 0) {
+                closes[iso] = closePrice;
+              }
+            }
+            if (Object.keys(closes).length > 0) {
+              const apiCurr = String(data?.meta?.currency || '').toUpperCase();
+              return {
+                currency: apiCurr === 'MXN' ? 'MXN' : 'USD',
+                provider: 'Twelve Data',
+                updatedAt: Date.now(),
+                closes,
+              };
+            }
+          }
+        }
+      } catch {
+        // Try next symbol candidate
+      }
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Actualiza el caché de precios diarios históricos (máx. 1 vez cada 6 h por ticker).
+ */
+export async function refreshMarketHistory(investments = [], marketHistory = {}, marketSettings = {}) {
+  const updated = { ...(marketHistory || {}) };
+  const sixHours = 6 * 60 * 60 * 1000;
+  const now = Date.now();
+
+  const uniqueMap = new Map();
+  for (const lot of investments || []) {
+    if (lot.assetType === 'renta_fija') continue;
+    const t = normalizeTicker(lot.ticker);
+    if (!t || uniqueMap.has(t)) continue;
+    uniqueMap.set(t, { ticker: t, assetType: lot.assetType, currency: lot.currency || 'MXN' });
+  }
+
+  let fetchedCount = 0;
+  for (const item of uniqueMap.values()) {
+    const cached = updated[item.ticker];
+    const hasFreshCache =
+      cached &&
+      cached.updatedAt &&
+      now - cached.updatedAt < sixHours &&
+      cached.closes &&
+      Object.keys(cached.closes).length > 3;
+    if (hasFreshCache) continue;
+
+    const series = await fetchAssetHistoricalSeries(
+      item.ticker,
+      item.assetType,
+      item.currency,
+      marketSettings
+    );
+    if (series) {
+      updated[item.ticker] = series;
+      fetchedCount += 1;
+    }
+  }
+
+  return { marketHistory: updated, fetchedCount };
+}
+
+function lookupCloseOnOrBefore(closesMap, sortedDates, targetISO) {
+  if (!closesMap || sortedDates.length === 0) return null;
+  if (closesMap[targetISO] > 0) return closesMap[targetISO];
+  // Búsqueda binaria de la fecha de mercado más reciente <= targetISO (fines de semana / festivos)
+  let lo = 0;
+  let hi = sortedDates.length - 1;
+  let best = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (sortedDates[mid] <= targetISO) {
+      best = mid;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return best >= 0 ? closesMap[sortedDates[best]] : null;
+}
+
+/**
+ * Construye la serie temporal interactiva del portafolio para los plazos 1S, 1M, 3M, 1A y Todo.
+ * Combina cotizaciones en vivo, cierres históricos reales (Binance / Twelve Data),
+ * interés compuesto diario en Renta Fija y snapshots diarios guardados en SQLite.
+ */
+export function buildPortfolioChartSeries(
+  investments = [],
+  marketQuotes = {},
+  marketSettings = {},
+  rangeKey = '1M',
+  portfolioHistory = [],
+  marketHistory = {}
+) {
+  const rangeMeta = PORTFOLIO_CHART_RANGES.find((r) => r.key === rangeKey) || PORTFOLIO_CHART_RANGES[1];
+  const portfolio = computePortfolioSummary(investments, marketQuotes, marketSettings);
+  const usdMxn = portfolio.usdMxn;
+  const todayISO = getTodayISO();
+  const yesterdayISO = addDaysISO(todayISO, -1);
+
+  if (!investments || investments.length === 0) {
+    return {
+      range: rangeMeta.key,
+      rangeLabel: rangeMeta.fullLabel,
+      points: [],
+      startValue: 0,
+      endValue: 0,
+      periodDeltaMXN: 0,
+      periodDeltaPct: 0,
+      minVal: 0,
+      maxVal: 0,
+      isPositive: true,
+      hasRealMarketHistory: false,
+      hasSnapshots: false,
+    };
+  }
+
+  const evaluatedLots = portfolio.lots;
+  const earliestLotDate = evaluatedLots.reduce((minD, l) => {
+    const d = l.date || todayISO;
+    return !minD || d < minD ? d : minD;
+  }, '');
+
+  let startDateISO;
+  if (rangeMeta.days == null) {
+    const earliestSnap = (portfolioHistory || []).reduce((minD, s) => {
+      const d = s.date || todayISO;
+      return !minD || d < minD ? d : minD;
+    }, '');
+    const oldest = [earliestLotDate, earliestSnap].filter(Boolean).sort()[0] || todayISO;
+    const minWindowStart = addDaysISO(todayISO, -7);
+    startDateISO = oldest < minWindowStart ? oldest : minWindowStart;
+  } else {
+    startDateISO = addDaysISO(todayISO, -rangeMeta.days);
+  }
+
+  const startDt = parseLocalDate(startDateISO);
+  const todayDt = parseLocalDate(todayISO);
+  const totalDays = Math.max(1, Math.round((todayDt - startDt) / 86400000));
+
+  // Elegir resolución óptima (máximo ~65 puntos para fluidez táctil en iPhone)
+  const stepDays = totalDays <= 65 ? 1 : Math.ceil(totalDays / 60);
+  const dateSet = new Set();
+  for (let offset = 0; offset <= totalDays; offset += stepDays) {
+    dateSet.add(addDaysISO(startDateISO, offset));
+  }
+  dateSet.add(startDateISO);
+  dateSet.add(yesterdayISO >= startDateISO ? yesterdayISO : startDateISO);
+  dateSet.add(todayISO);
+
+  // Incluir fechas exactas de compra y snapshots guardados dentro del rango
+  for (const l of evaluatedLots) {
+    if (l.date && l.date >= startDateISO && l.date <= todayISO) {
+      dateSet.add(l.date);
+    }
+  }
+  const snapshotMap = new Map();
+  for (const s of portfolioHistory || []) {
+    if (!s?.date) continue;
+    snapshotMap.set(s.date, s);
+    if (s.date >= startDateISO && s.date <= todayISO) {
+      dateSet.add(s.date);
+    }
+  }
+
+  const sampleDates = [...dateSet].sort();
+
+  // Pre-ordenar índices de fechas para marketHistory
+  const historyIndex = new Map();
+  for (const [ticker, entry] of Object.entries(marketHistory || {})) {
+    if (!entry?.closes) continue;
+    const dates = Object.keys(entry.closes).sort();
+    if (dates.length > 0) {
+      historyIndex.set(normalizeTicker(ticker), {
+        currency: entry.currency === 'MXN' ? 'MXN' : 'USD',
+        closes: entry.closes,
+        dates,
+      });
+    }
+  }
+
+  let hasRealMarketHistory = false;
+  let hasSnapshots = false;
+
+  const points = sampleDates.map((d) => {
+    if (d === todayISO) {
+      return {
+        date: d,
+        valueMXN: portfolio.totalCurrentValueMXN,
+        investedMXN: portfolio.totalInvestedMXN,
+        gainMXN: portfolio.totalGainMXN,
+        isToday: true,
+      };
+    }
+
+    const dDt = parseLocalDate(d);
+    let valueMXN = 0;
+    let investedMXN = 0;
+    let usedMarketHistOnDay = false;
+
+    for (const lot of evaluatedLots) {
+      const lotDate = lot.date || todayISO;
+      if (lotDate > d) continue;
+
+      const fx = lot.currency === 'USD' ? usdMxn : 1;
+      const qty = Math.max(0, Number(lot.quantity) || 0);
+      investedMXN = round2(investedMXN + lot.investedMXN);
+
+      if (lot.assetType === 'renta_fija') {
+        const annualRate = Math.max(0, Number(lot.annualRate) || 0);
+        const daysHeld = Math.max(0, Math.floor((dDt - parseLocalDate(lotDate)) / 86400000));
+        const factor = Math.pow(1 + annualRate / 100 / 365, daysHeld);
+        valueMXN = round2(valueMXN + lot.investedNative * factor * fx);
+        continue;
+      }
+
+      const ticker = normalizeTicker(lot.ticker);
+      const hist = historyIndex.get(ticker);
+      let priceNative = null;
+
+      if (hist) {
+        const closeRaw = lookupCloseOnOrBefore(hist.closes, hist.dates, d);
+        if (closeRaw && closeRaw > 0) {
+          if (hist.currency === 'USD' && lot.currency === 'MXN') {
+            priceNative = closeRaw * usdMxn;
+          } else if (hist.currency === 'MXN' && lot.currency === 'USD') {
+            priceNative = closeRaw / usdMxn;
+          } else {
+            priceNative = closeRaw;
+          }
+          usedMarketHistOnDay = true;
+          hasRealMarketHistory = true;
+        }
+      }
+
+      if (priceNative === null) {
+        const buyPrice = Math.max(0, Number(lot.buyPrice) || 0);
+        const currPrice = Math.max(0, Number(lot.currentPriceNative) || buyPrice);
+        const quote = marketQuotes?.[ticker];
+        const prevClose =
+          quote && typeof quote.changePct === 'number' && quote.changePct > -99
+            ? currPrice / (1 + quote.changePct / 100)
+            : null;
+
+        if (d === yesterdayISO && prevClose !== null && prevClose > 0) {
+          priceNative = prevClose;
+        } else {
+          const buyDt = parseLocalDate(lotDate);
+          const spanTotal = Math.max(1, Math.round((todayDt - buyDt) / 86400000));
+          const spanCurr = Math.max(0, Math.round((dDt - buyDt) / 86400000));
+          const progress = Math.min(1, spanCurr / spanTotal);
+          const endAnchor = prevClose && d < yesterdayISO ? prevClose : currPrice;
+          priceNative = buyPrice + (endAnchor - buyPrice) * progress;
+        }
+      }
+
+      valueMXN = round2(valueMXN + qty * priceNative * fx);
+    }
+
+    // Si existe un snapshot real guardado para esa fecha y no había histórico de mercado por ticker,
+    // priorizamos el snapshot real capturado ese día (si coincide aproximadamente en invertido).
+    const snap = snapshotMap.get(d);
+    if (snap && snap.totalValueMXN >= 0) {
+      hasSnapshots = true;
+      const invCloseEnough = Math.abs((Number(snap.totalInvestedMXN) || 0) - investedMXN) < Math.max(5, investedMXN * 0.05);
+      if (!usedMarketHistOnDay && invCloseEnough) {
+        valueMXN = round2(Number(snap.totalValueMXN) || 0);
+      }
+    }
+
+    return {
+      date: d,
+      valueMXN: round2(valueMXN),
+      investedMXN: round2(investedMXN),
+      gainMXN: round2(valueMXN - investedMXN),
+      isToday: false,
+    };
+  });
+
+  const endPoint = points[points.length - 1];
+  const firstPoint = points[0];
+  const startValue = firstPoint ? firstPoint.valueMXN : 0;
+  const endValue = endPoint ? endPoint.valueMXN : 0;
+
+  // Rendimiento real del periodo (descuenta nuevas aportaciones para no inflar la ganancia)
+  const startGain = firstPoint ? firstPoint.gainMXN : 0;
+  const endGain = endPoint ? endPoint.gainMXN : 0;
+  const netDeposits = round2((endPoint?.investedMXN || 0) - (firstPoint?.investedMXN || 0));
+  const capitalBase = round2(startValue + Math.max(0, netDeposits));
+  const periodDeltaMXN = round2(endGain - startGain);
+  const periodDeltaPct = capitalBase > 0 ? round2((periodDeltaMXN / capitalBase) * 100) : 0;
+
+  const values = points.map((p) => p.valueMXN);
+  const minVal = Math.min(...values);
+  const maxVal = Math.max(...values);
+
+  return {
+    range: rangeMeta.key,
+    rangeLabel: rangeMeta.fullLabel,
+    points,
+    startValue,
+    endValue,
+    periodDeltaMXN,
+    periodDeltaPct,
+    minVal,
+    maxVal,
+    isPositive: periodDeltaMXN >= 0,
+    hasRealMarketHistory,
+    hasSnapshots,
+  };
 }

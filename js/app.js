@@ -19,15 +19,19 @@ import {
   createSampleData,
 } from './accounting.js';
 import {
-  loadState,
+  initStorage,
   saveState,
   getInitialState,
+  getStorageInfo,
   exportBackupJSON,
+  exportBackupSQLite,
   parseBackupJSON,
+  parseBackupSQLite,
 } from './storage.js';
 import {
   ASSET_TYPES,
   POPULAR_ASSETS,
+  PORTFOLIO_CHART_RANGES,
   normalizeTicker,
   formatMoneyByCurrency,
   computePortfolioSummary,
@@ -36,6 +40,9 @@ import {
   getAccountBalanceFromLedger,
   executeInvestmentSale,
   refreshAllMarketData,
+  refreshMarketHistory,
+  recordPortfolioSnapshot,
+  buildPortfolioChartSeries,
   fetchUsdMxnRate,
   evaluatePriceAlerts,
 } from './investments.js';
@@ -60,7 +67,7 @@ import {
 
 const TASK_CATEGORIES = ['Escuela', 'Finanzas', 'Personal', 'Trabajo', 'Otro'];
 
-const appState = loadState();
+const appState = getInitialState();
 
 const ui = {
   tab: 'resumen', // 'resumen' | 'registro' | 'contabilidad' | 'presupuestos' | 'amortizacion' | 'informes' | 'inversiones' | 'tareas'
@@ -94,6 +101,7 @@ const ui = {
   reportWeekStart: getWeekStartISO(),
   invViewMode: 'portafolio',
   invTypeFilter: 'all',
+  invChartRange: '1M',
   invReportMonth: getCurrentMonthISO(),
   invRefreshing: false,
   invLastAutoRefresh: 0,
@@ -128,6 +136,7 @@ const els = {
   modalSheet: document.getElementById('modal-sheet'),
   toast: document.getElementById('toast'),
   backupInput: document.getElementById('backup-file-input'),
+  sqliteInput: document.getElementById('sqlite-file-input'),
 };
 
 let toastTimer = null;
@@ -135,16 +144,22 @@ let toastTimer = null;
 /* =========================================================
    INIT & SERVICE WORKER
    ========================================================= */
-function init() {
-  applyTheme();
+async function init() {
   bindGlobalEvents();
   registerServiceWorker();
+
+  const boot = await initStorage();
+  Object.assign(appState, boot.state);
+
+  applyTheme();
 
   // CU-14: Verificar y generar asientos recurrentes vencidos al abrir la app
   const generatedRec = processRecurringRules(appState, getTodayISO());
   if (generatedRec > 0) {
     saveState(appState);
     setTimeout(() => showToast(`🔁 ${generatedRec} asiento(s) recurrente(s) generado(s)`), 500);
+  } else if (boot.migrated) {
+    setTimeout(() => showToast('🗄️ Datos migrados automáticamente a SQLite local'), 450);
   }
 
   render();
@@ -187,6 +202,7 @@ function applyTheme() {
 }
 
 function persistAndRender(toastMessage = null) {
+  recordPortfolioSnapshot(appState);
   saveState(appState);
   render();
   if (toastMessage) showToast(toastMessage);
@@ -256,6 +272,7 @@ function navigateToTab(tab) {
   render();
   window.scrollTo({ top: 0, behavior: 'instant' });
   if (tab === 'inversiones') {
+    if (recordPortfolioSnapshot(appState)) saveState(appState);
     maybeAutoRefreshFx();
     maybeAutoRefreshMarketAndAlerts(false);
   }
@@ -332,6 +349,13 @@ async function maybeAutoRefreshMarketAndAlerts(silent = true) {
     );
     appState.marketQuotes = result.marketQuotes;
     appState.marketSettings = result.marketSettings;
+    const histRes = await refreshMarketHistory(
+      appState.investments,
+      appState.marketHistory,
+      appState.marketSettings
+    );
+    appState.marketHistory = histRes.marketHistory;
+    recordPortfolioSnapshot(appState);
     saveState(appState);
     checkAndNotifyPriceAlerts(true);
     if (ui.tab === 'inversiones' || ui.tab === 'resumen') render();
@@ -407,6 +431,19 @@ function bindGlobalEvents() {
       openRestoreConfirmModal(parsed);
     } catch (err) {
       alert(err.message || 'No se pudo leer el archivo de respaldo.');
+    }
+  });
+
+  els.sqliteInput?.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const buf = await file.arrayBuffer();
+      const parsed = await parseBackupSQLite(buf);
+      openRestoreConfirmModal(parsed);
+    } catch (err) {
+      alert(err.message || 'No se pudo leer el archivo SQLite (.sqlite / .db).');
     }
   });
 }
@@ -1716,6 +1753,13 @@ async function handleRefreshMarketQuotes() {
     );
     appState.marketQuotes = result.marketQuotes;
     appState.marketSettings = result.marketSettings;
+    const histRes = await refreshMarketHistory(
+      appState.investments,
+      appState.marketHistory,
+      appState.marketSettings
+    );
+    appState.marketHistory = histRes.marketHistory;
+    recordPortfolioSnapshot(appState);
     saveState(appState);
 
     const triggeredAlerts = checkAndNotifyPriceAlerts(true);
@@ -1777,6 +1821,239 @@ function renderInversiones() {
   }
 }
 
+function formatDateWithYearShort(iso) {
+  if (!iso) return '';
+  const parts = String(iso).split('-');
+  if (parts.length !== 3) return iso;
+  const months = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+  const mIdx = Math.max(0, Math.min(11, Number(parts[1]) - 1));
+  const currYear = String(new Date().getFullYear());
+  return parts[0] === currYear
+    ? `${Number(parts[2])} ${months[mIdx]}`
+    : `${Number(parts[2])} ${months[mIdx]} ${parts[0].slice(2)}`;
+}
+
+function buildPortfolioChartLayout(chart) {
+  const W = 340;
+  const H = 132;
+  const padTop = 24;
+  const padBottom = 10;
+  const padX = 4;
+  const pts = chart?.points || [];
+  if (pts.length < 2) return null;
+
+  const minVal = chart.minVal;
+  const maxVal = chart.maxVal;
+  const span = maxVal - minVal;
+  const yMin = span < 0.01 ? minVal - 1 : minVal - span * 0.08;
+  const yMax = span < 0.01 ? maxVal + 1 : maxVal + span * 0.1;
+  const yRange = Math.max(0.01, yMax - yMin);
+  const innerW = W - padX * 2;
+  const innerH = H - padTop - padBottom;
+
+  const coords = pts.map((p, i) => {
+    const x = padX + (i / (pts.length - 1)) * innerW;
+    const y = padTop + (1 - (p.valueMXN - yMin) / yRange) * innerH;
+    return { x: Number(x.toFixed(2)), y: Number(y.toFixed(2)), point: p };
+  });
+
+  const baselineY = chart.startValue > 0
+    ? Number((padTop + (1 - (chart.startValue - yMin) / yRange) * innerH).toFixed(2))
+    : null;
+
+  return { W, H, padTop, padBottom, coords, baselineY };
+}
+
+function buildPortfolioChartSVG(chart) {
+  const layout = buildPortfolioChartLayout(chart);
+  if (!layout) return '';
+  const { W, H, padTop, padBottom, coords, baselineY } = layout;
+  const lineColor = chart.isPositive ? '#6ee7b7' : '#fda4af';
+  const fillTop = chart.isPositive ? 'rgba(110, 231, 183, 0.34)' : 'rgba(253, 164, 175, 0.34)';
+  const fillBottom = chart.isPositive ? 'rgba(110, 231, 183, 0.0)' : 'rgba(253, 164, 175, 0.0)';
+
+  const linePath = coords
+    .map((c, idx) => `${idx === 0 ? 'M' : 'L'}${c.x},${c.y}`)
+    .join(' ');
+
+  const first = coords[0];
+  const last = coords[coords.length - 1];
+  const bottomY = H - padBottom;
+  const areaPath = `${linePath} L${last.x},${bottomY} L${first.x},${bottomY} Z`;
+
+  return `
+    <svg class="inv-chart-svg" id="inv-chart-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
+      <defs>
+        <linearGradient id="inv-area-grad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="${fillTop}" />
+          <stop offset="100%" stop-color="${fillBottom}" />
+        </linearGradient>
+      </defs>
+      ${baselineY !== null ? `
+        <line x1="0" y1="${baselineY}" x2="${W}" y2="${baselineY}"
+          stroke="rgba(255,255,255,0.28)" stroke-width="1" stroke-dasharray="3 4" />
+      ` : ''}
+      <path d="${areaPath}" fill="url(#inv-area-grad)" />
+      <path d="${linePath}" fill="none" stroke="${lineColor}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
+      <circle cx="${last.x}" cy="${last.y}" r="6.5" fill="${lineColor}" opacity="0.26" id="inv-chart-live-ring" />
+      <circle cx="${last.x}" cy="${last.y}" r="3.4" fill="#ffffff" stroke="${lineColor}" stroke-width="2" id="inv-chart-live-dot" />
+      <line id="inv-chart-crosshair" x1="${last.x}" y1="${padTop - 8}" x2="${last.x}" y2="${bottomY}"
+        stroke="rgba(255,255,255,0.75)" stroke-width="1.3" stroke-dasharray="2 3" style="display:none;" />
+      <circle id="inv-chart-dot-ring" cx="${last.x}" cy="${last.y}" r="8" fill="rgba(255,255,255,0.28)" style="display:none;" />
+      <circle id="inv-chart-dot" cx="${last.x}" cy="${last.y}" r="4.2" fill="#ffffff" stroke="${lineColor}" stroke-width="2.4" style="display:none;" />
+    </svg>
+  `;
+}
+
+function bindPortfolioChartInteractions(chart, portfolio) {
+  const canvas = document.getElementById('inv-chart-canvas');
+  const layout = buildPortfolioChartLayout(chart);
+  if (!canvas || !layout) return;
+
+  const crosshair = document.getElementById('inv-chart-crosshair');
+  const dotRing = document.getElementById('inv-chart-dot-ring');
+  const dot = document.getElementById('inv-chart-dot');
+  const liveRing = document.getElementById('inv-chart-live-ring');
+  const liveDot = document.getElementById('inv-chart-live-dot');
+  const tooltip = document.getElementById('inv-chart-tooltip');
+
+  const labelEl = document.getElementById('inv-hero-label');
+  const amountEl = document.getElementById('inv-hero-amount');
+  const pillEl = document.getElementById('inv-hero-pill');
+  const deltaEl = document.getElementById('inv-hero-delta');
+  const miniInvLabel = document.getElementById('inv-mini-invested-label');
+  const miniInvVal = document.getElementById('inv-mini-invested');
+  const miniGainLabel = document.getElementById('inv-mini-gain-label');
+  const miniGainVal = document.getElementById('inv-mini-gain');
+
+  const { coords, W } = layout;
+  let activePointerId = null;
+
+  const resetToLive = () => {
+    if (crosshair) crosshair.style.display = 'none';
+    if (dotRing) dotRing.style.display = 'none';
+    if (dot) dot.style.display = 'none';
+    if (liveRing) liveRing.style.display = '';
+    if (liveDot) liveDot.style.display = '';
+    if (tooltip) tooltip.classList.remove('visible');
+
+    const gainSign = portfolio.totalGainMXN >= 0 ? '+' : '';
+    const pctSign = portfolio.totalReturnPct >= 0 ? '+' : '';
+    const periodSign = chart.periodDeltaMXN >= 0 ? '+' : '';
+    const periodPctSign = chart.periodDeltaPct >= 0 ? '+' : '';
+    const periodArrow = chart.periodDeltaMXN >= 0 ? '▲' : '▼';
+
+    if (labelEl) labelEl.textContent = 'Valor actual del portafolio';
+    if (amountEl) amountEl.textContent = formatCurrency(portfolio.totalCurrentValueMXN);
+    if (pillEl) pillEl.textContent = `${pctSign}${portfolio.totalReturnPct}% total`;
+    if (deltaEl) {
+      deltaEl.className = `inv-hero-delta ${chart.isPositive ? 'up' : 'down'} num`;
+      deltaEl.innerHTML = `<span>${periodArrow} ${periodSign}${formatCurrency(chart.periodDeltaMXN)} (${periodPctSign}${chart.periodDeltaPct}%)</span><span style="opacity:0.82;">· ${escapeHTML(chart.rangeLabel)}</span>`;
+    }
+    if (miniInvLabel) miniInvLabel.textContent = 'Total invertido (suma)';
+    if (miniInvVal) miniInvVal.textContent = formatCurrency(portfolio.totalInvestedMXN);
+    if (miniGainLabel) miniGainLabel.textContent = portfolio.totalGainMXN >= 0 ? 'Ganancia total' : 'Pérdida total';
+    if (miniGainVal) miniGainVal.textContent = `${gainSign}${formatCurrency(portfolio.totalGainMXN)}`;
+  };
+
+  const scrubAtClientX = (clientX) => {
+    const rect = canvas.getBoundingClientRect();
+    if (!rect.width) return;
+    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    const idx = Math.round(ratio * (coords.length - 1));
+    const c = coords[idx];
+    if (!c) return;
+    const p = c.point;
+
+    if (liveRing) liveRing.style.display = 'none';
+    if (liveDot) liveDot.style.display = 'none';
+    if (crosshair) {
+      crosshair.setAttribute('x1', c.x);
+      crosshair.setAttribute('x2', c.x);
+      crosshair.style.display = '';
+    }
+    if (dotRing) {
+      dotRing.setAttribute('cx', c.x);
+      dotRing.setAttribute('cy', c.y);
+      dotRing.style.display = '';
+    }
+    if (dot) {
+      dot.setAttribute('cx', c.x);
+      dot.setAttribute('cy', c.y);
+      dot.style.display = '';
+    }
+
+    const dateLabel = p.isToday ? 'Hoy · En vivo' : formatDateWithYearShort(p.date);
+    if (tooltip) {
+      const pctX = (c.x / W) * 100;
+      const clampedPct = Math.max(14, Math.min(86, pctX));
+      tooltip.style.left = `${clampedPct}%`;
+      tooltip.textContent = dateLabel;
+      tooltip.classList.add('visible');
+    }
+
+    // Rendimiento real acumulado desde el inicio del plazo hasta la fecha seleccionada (sin contar depósitos nuevos como ganancia)
+    const firstPt = chart.points[0];
+    const startGain = firstPt ? firstPt.gainMXN : 0;
+    const netDepToPoint = round2(p.investedMXN - (firstPt?.investedMXN || 0));
+    const capBaseToPoint = round2(chart.startValue + Math.max(0, netDepToPoint));
+    const deltaVal = round2(p.gainMXN - startGain);
+    const deltaPct = capBaseToPoint > 0 ? round2((deltaVal / capBaseToPoint) * 100) : 0;
+    const isUp = deltaVal >= 0;
+    const dSign = isUp ? '+' : '';
+    const arrow = isUp ? '▲' : '▼';
+
+    const gainReturnPct = p.investedMXN > 0 ? round2((p.gainMXN / p.investedMXN) * 100) : 0;
+    const gSign = p.gainMXN >= 0 ? '+' : '';
+
+    if (labelEl) labelEl.textContent = p.isToday ? 'Valor actual del portafolio' : `Valor al ${dateLabel}`;
+    if (amountEl) amountEl.textContent = formatCurrency(p.valueMXN);
+    if (pillEl) pillEl.textContent = `${gainReturnPct >= 0 ? '+' : ''}${gainReturnPct}% ese día`;
+    if (deltaEl) {
+      deltaEl.className = `inv-hero-delta ${isUp ? 'up' : 'down'} num`;
+      deltaEl.innerHTML = `<span>${arrow} ${dSign}${formatCurrency(deltaVal)} (${dSign}${deltaPct}%)</span><span style="opacity:0.82;">· ${escapeHTML(dateLabel)}</span>`;
+    }
+    if (miniInvLabel) miniInvLabel.textContent = 'Invertido a esa fecha';
+    if (miniInvVal) miniInvVal.textContent = formatCurrency(p.investedMXN);
+    if (miniGainLabel) miniGainLabel.textContent = p.gainMXN >= 0 ? 'Ganancia a esa fecha' : 'Pérdida a esa fecha';
+    if (miniGainVal) miniGainVal.textContent = `${gSign}${formatCurrency(p.gainMXN)}`;
+  };
+
+  canvas.addEventListener('pointerdown', (e) => {
+    activePointerId = e.pointerId;
+    try {
+      canvas.setPointerCapture(e.pointerId);
+    } catch {
+      // Fallback
+    }
+    scrubAtClientX(e.clientX);
+  });
+
+  canvas.addEventListener('pointermove', (e) => {
+    if (activePointerId === e.pointerId || e.pointerType === 'mouse') {
+      scrubAtClientX(e.clientX);
+    }
+  });
+
+  const endScrub = (e) => {
+    if (activePointerId !== null && e.pointerId === activePointerId) {
+      try {
+        canvas.releasePointerCapture(e.pointerId);
+      } catch {
+        // Ignore
+      }
+      activePointerId = null;
+    }
+    resetToLive();
+  };
+
+  canvas.addEventListener('pointerup', endScrub);
+  canvas.addEventListener('pointercancel', endScrub);
+  canvas.addEventListener('pointerleave', (e) => {
+    if (activePointerId === null) resetToLive();
+  });
+}
+
 function renderInvPortfolioHTML(portfolio, hasEquityApi) {
   const filteredHoldings = portfolio.holdings.filter((h) => {
     if (ui.invTypeFilter !== 'all' && h.assetType !== ui.invTypeFilter) return false;
@@ -1795,6 +2072,18 @@ function renderInvPortfolioHTML(portfolio, hasEquityApi) {
   const notifPerm = typeof Notification !== 'undefined' ? Notification.permission : 'unsupported';
   const gainSign = portfolio.totalGainMXN >= 0 ? '+' : '';
   const pctSign = portfolio.totalReturnPct >= 0 ? '+' : '';
+  const chart = buildPortfolioChartSeries(
+    appState.investments,
+    appState.marketQuotes,
+    appState.marketSettings,
+    ui.invChartRange,
+    appState.portfolioHistory,
+    appState.marketHistory
+  );
+  const periodSign = chart.periodDeltaMXN >= 0 ? '+' : '';
+  const periodPctSign = chart.periodDeltaPct >= 0 ? '+' : '';
+  const periodArrow = chart.periodDeltaMXN >= 0 ? '▲' : '▼';
+  const chartSvgHTML = buildPortfolioChartSVG(chart);
 
   return `
     ${priceHits.length > 0 ? `
@@ -1814,22 +2103,51 @@ function renderInvPortfolioHTML(portfolio, hasEquityApi) {
       </section>
     ` : ''}
 
-    <section class="card inv-hero">
+    <section class="card inv-hero" id="inv-hero-card">
       <div class="report-hero-top">
-        <div class="hero-label">Valor actual del portafolio</div>
-        <div class="savings-pill">
+        <div id="inv-hero-label" class="hero-label">Valor actual del portafolio</div>
+        <div id="inv-hero-pill" class="savings-pill">
           ${pctSign}${portfolio.totalReturnPct}% total
         </div>
       </div>
-      <div class="report-hero-amount num">${formatCurrency(portfolio.totalCurrentValueMXN)}</div>
+      <div id="inv-hero-amount" class="report-hero-amount num">${formatCurrency(portfolio.totalCurrentValueMXN)}</div>
+      ${portfolio.holdings.length > 0 ? `
+        <div id="inv-hero-delta" class="inv-hero-delta ${chart.isPositive ? 'up' : 'down'} num">
+          <span>${periodArrow} ${periodSign}${formatCurrency(chart.periodDeltaMXN)} (${periodPctSign}${chart.periodDeltaPct}%)</span>
+          <span style="opacity:0.82;">· ${escapeHTML(chart.rangeLabel)}</span>
+        </div>
+
+        <div class="inv-chart-wrap">
+          <div id="inv-chart-canvas" class="inv-chart-canvas" aria-label="Gráfica interactiva del valor del portafolio">
+            <div id="inv-chart-tooltip" class="inv-chart-tooltip"></div>
+            ${chartSvgHTML}
+          </div>
+          <div class="inv-chart-axis num">
+            <span>${chart.points[0] ? formatDateWithYearShort(chart.points[0].date) : ''}</span>
+            <span>${chart.points.length > 2 ? formatDateWithYearShort(chart.points[Math.floor(chart.points.length / 2)].date) : ''}</span>
+            <span>Hoy</span>
+          </div>
+          <div class="inv-range-bar" role="tablist" aria-label="Plazo de la gráfica">
+            ${PORTFOLIO_CHART_RANGES.map((r) => `
+              <button class="inv-range-btn ${ui.invChartRange === r.key ? 'active' : ''}" data-inv-range="${r.key}" type="button" role="tab" aria-selected="${ui.invChartRange === r.key ? 'true' : 'false'}">
+                ${r.label}
+              </button>
+            `).join('')}
+          </div>
+          <div class="inv-chart-hint">
+            <span>👆 Desliza el dedo sobre la gráfica</span>
+            <span>${chart.hasRealMarketHistory ? '📡 Histórico real' : (chart.hasSnapshots ? '🗄️ Historial guardado' : '📈 Evolución en vivo')}</span>
+          </div>
+        </div>
+      ` : ''}
       <div class="hero-grid">
         <div class="hero-mini">
-          <span>Total invertido (suma)</span>
-          <strong class="num">${formatCurrency(portfolio.totalInvestedMXN)}</strong>
+          <span id="inv-mini-invested-label">Total invertido (suma)</span>
+          <strong id="inv-mini-invested" class="num">${formatCurrency(portfolio.totalInvestedMXN)}</strong>
         </div>
         <div class="hero-mini">
-          <span>${portfolio.totalGainMXN >= 0 ? 'Ganancia total' : 'Pérdida total'}</span>
-          <strong class="num">${gainSign}${formatCurrency(portfolio.totalGainMXN)}</strong>
+          <span id="inv-mini-gain-label">${portfolio.totalGainMXN >= 0 ? 'Ganancia total' : 'Pérdida total'}</span>
+          <strong id="inv-mini-gain" class="num">${gainSign}${formatCurrency(portfolio.totalGainMXN)}</strong>
         </div>
       </div>
       <div class="inv-fx-bar">
@@ -2328,6 +2646,23 @@ function renderInvMonthlyReportHTML(hasEquityApi) {
 }
 
 function bindInvPortfolioEvents(portfolio) {
+  const chart = buildPortfolioChartSeries(
+    appState.investments,
+    appState.marketQuotes,
+    appState.marketSettings,
+    ui.invChartRange,
+    appState.portfolioHistory,
+    appState.marketHistory
+  );
+  bindPortfolioChartInteractions(chart, portfolio);
+
+  els.main.querySelectorAll('[data-inv-range]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      ui.invChartRange = btn.dataset.invRange;
+      renderInversiones();
+    });
+  });
+
   document.getElementById('btn-gbm-fund')?.addEventListener('click', () => {
     const gbmCash = getGbmAvailableBalance(appState.transactions, appState.accounts);
     openGbmCashModal(gbmCash === 0 ? 'inicial' : 'fondear');
@@ -3218,6 +3553,7 @@ function openQuickPriceModal(holding) {
     }
 
     closeModal();
+    recordPortfolioSnapshot(appState);
     saveState(appState);
     const hits = checkAndNotifyPriceAlerts(true);
     render();
@@ -4376,7 +4712,21 @@ function openSettingsModal() {
   renderSettingsContent();
 }
 
+function formatBytesHuman(bytes) {
+  const b = Number(bytes) || 0;
+  if (b < 1024) return `${b} B`;
+  if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)} KB`;
+  return `${(b / (1024 * 1024)).toFixed(2)} MB`;
+}
+
 function renderSettingsContent() {
+  const storageInfo = getStorageInfo();
+  const isSqlite = storageInfo.engine === 'sqlite';
+  const dbSizeLabel = formatBytesHuman(storageInfo.sizeBytes);
+  const dbCountsText = storageInfo.counts
+    ? `${storageInfo.counts.accounts} cuentas · ${storageInfo.counts.transactions} asientos · ${storageInfo.counts.investments} inv. · ${storageInfo.counts.tasks} tareas`
+    : `${appState.accounts.length} cuentas · ${appState.transactions.length} asientos`;
+
   els.modalSheet.innerHTML = `
     <div class="sheet-handle"></div>
     <div class="sheet-header">
@@ -4394,9 +4744,29 @@ function renderSettingsContent() {
     </div>
 
     <div class="settings-group">
+      <div class="settings-group-title">Base de datos local</div>
+      <div class="card" style="background:var(--surface-2); padding:12px; margin-bottom:10px; font-size:12.5px; line-height:1.5;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+          <strong>${isSqlite ? '🗄️ SQLite (WASM) + IndexedDB' : '💾 LocalStorage (respaldo)'}</strong>
+          <span class="type-badge" style="color:${isSqlite ? '#16a34a' : '#d97706'}; background:${isSqlite ? 'rgba(22,163,74,0.14)' : 'rgba(217,119,6,0.15)'};">${dbSizeLabel}</span>
+        </div>
+        <div style="color:var(--text-secondary); margin-top:4px;">
+          ${dbCountsText}<br>
+          ${isSqlite ? 'Sin límite de 5 MB · 100% privado en tu dispositivo.' : 'Modo compatibilidad activo.'}
+        </div>
+      </div>
+      ${isSqlite ? `
+        <div class="btn-row">
+          <button id="btn-export-sqlite" class="btn btn-primary btn-sm" style="flex:1" type="button">🗄️ Exportar .sqlite</button>
+          <button id="btn-import-sqlite" class="btn btn-secondary btn-sm" style="flex:1" type="button">📥 Restaurar .sqlite</button>
+        </div>
+      ` : ''}
+    </div>
+
+    <div class="settings-group">
       <div class="settings-group-title">Portabilidad, respaldo y actualizaciones</div>
       <div class="btn-row">
-        <button id="btn-export-json" class="btn btn-primary btn-sm" style="flex:1" type="button">⬇ Respaldo JSON</button>
+        <button id="btn-export-json" class="btn ${isSqlite ? 'btn-secondary' : 'btn-primary'} btn-sm" style="flex:1" type="button">⬇ Respaldo JSON</button>
         <button id="btn-import-json" class="btn btn-secondary btn-sm" style="flex:1" type="button">⬆ Restaurar JSON</button>
       </div>
       <div class="btn-row" style="margin-top:8px;">
@@ -4481,6 +4851,19 @@ function renderSettingsContent() {
       saveState(appState);
       renderSettingsContent();
     });
+  });
+
+  document.getElementById('btn-export-sqlite')?.addEventListener('click', () => {
+    try {
+      exportBackupSQLite(appState);
+      showToast('Base de datos .sqlite descargada');
+    } catch (err) {
+      alert(err.message || 'No se pudo exportar la base SQLite.');
+    }
+  });
+
+  document.getElementById('btn-import-sqlite')?.addEventListener('click', () => {
+    els.sqliteInput?.click();
   });
 
   document.getElementById('btn-export-json').addEventListener('click', () => {
