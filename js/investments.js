@@ -93,7 +93,7 @@ export function normalizeProxyBaseUrl(raw) {
 }
 
 export function resolveSicYahooSymbols(ticker, currency = 'MXN') {
-  const clean = normalizeTicker(ticker);
+  const clean = normalizeTicker(ticker).replace(/\*+$/g, '').replace(/:BMV$/i, '.MX');
   if (!clean) return [];
   if (currency !== 'MXN') return [clean];
   if (clean.endsWith('.MX')) return [clean];
@@ -1331,10 +1331,18 @@ export async function refreshMarketHistory(investments = [], marketHistory = {},
     uniqueMap.set(t, { ticker: t, assetType: lot.assetType, currency: lot.currency || 'MXN' });
   }
 
+  const hasSicProxy = Boolean(normalizeProxyBaseUrl(marketSettings?.sicProxyUrl));
+
   let fetchedCount = 0;
   for (const item of uniqueMap.values()) {
     const cached = updated[item.ticker];
+    const shouldUpgradeToSic =
+      hasSicProxy &&
+      item.assetType !== 'cripto' &&
+      item.currency === 'MXN' &&
+      cached?.provider !== 'BMV / SIC';
     const hasFreshCache =
+      !shouldUpgradeToSic &&
       cached &&
       cached.updatedAt &&
       now - cached.updatedAt < sixHours &&
