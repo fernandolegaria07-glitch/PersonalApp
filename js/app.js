@@ -33,6 +33,8 @@ import {
   POPULAR_ASSETS,
   PORTFOLIO_CHART_RANGES,
   normalizeTicker,
+  roundQty,
+  consumeLotsFIFO,
   formatMoneyByCurrency,
   computePortfolioSummary,
   computeMonthlyInvestmentReport,
@@ -2113,6 +2115,9 @@ function renderInvPortfolioHTML(portfolio, hasEquityApi) {
         </div>
       </div>
       <div id="inv-hero-amount" class="report-hero-amount num">${formatCurrency(portfolio.totalCurrentValueMXN)}</div>
+      ${portfolio.holdings.some((h) => h.currency === 'USD') || portfolio.totalBuyCommissionMXN > 0
+        ? renderGainBreakdownHTML({ ...portfolio, currency: portfolio.holdings.some((h) => h.currency === 'USD') ? 'USD' : 'MXN' })
+        : ''}
       ${portfolio.holdings.length > 0 ? `
         <div id="inv-hero-delta" class="inv-hero-delta ${chart.isPositive ? 'up' : 'down'} num">
           <span>${periodArrow} ${periodSign}${formatCurrency(chart.periodDeltaMXN)} (${periodPctSign}${chart.periodDeltaPct}%)</span>
@@ -2349,6 +2354,39 @@ function renderInvPortfolioHTML(portfolio, hasEquityApi) {
   `;
 }
 
+/**
+ * Desglose de la ganancia en pesos: cuánto viene del precio del activo, cuánto del tipo de cambio
+ * y cuánto se fue en comisiones de compra. Solo se muestra cuando aporta información.
+ */
+function renderGainBreakdownHTML(g) {
+  const isUsd = g.currency === 'USD';
+  const comm = Number(g.buyCommissionMXN ?? g.totalBuyCommissionMXN) || 0;
+  const priceGain = Number(g.priceGainMXN ?? g.totalPriceGainMXN) || 0;
+  const fxGain = Number(g.fxGainMXN ?? g.totalFxGainMXN) || 0;
+  const missing = Number(g.missingFxLots) || 0;
+  if (!isUsd && comm <= 0 && Math.abs(fxGain) < 0.01 && missing === 0) return '';
+
+  const part = (label, val) => `
+    <span class="gain-split-item">
+      <span>${label}</span>
+      <strong class="num ${val >= 0 ? 'text-green' : 'text-red'}">${val >= 0 ? '+' : ''}${formatCurrency(val)}</strong>
+    </span>`;
+
+  return `
+    <div class="gain-split">
+      ${part('Por precio', priceGain)}
+      ${isUsd || Math.abs(fxGain) >= 0.01 ? part('Por dólar', fxGain) : ''}
+      ${comm > 0 ? part('Comisiones', -comm) : ''}
+    </div>
+    ${missing > 0 ? `
+      <div class="gain-split-warn">
+        ⚠️ ${missing === 1 ? '1 compra' : `${missing} compras`} sin tipo de cambio de compra: se usa el de hoy.
+        Edítala en "Historial de compras" para ver tu ganancia real.
+      </div>
+    ` : ''}
+  `;
+}
+
 function renderHoldingCardHTML(h) {
   const meta = ASSET_TYPES[h.assetType] || ASSET_TYPES.accion;
   const isGain = h.gainMXN >= 0;
@@ -2411,6 +2449,8 @@ function renderHoldingCardHTML(h) {
         </div>
       </div>
 
+      ${renderGainBreakdownHTML(h)}
+
       <div class="holding-foot">
         <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
           <span>${sourceLabel}</span>
@@ -2440,7 +2480,8 @@ function renderInvestmentLotRowHTML(lot) {
         <div class="tx-meta">
           <span>${lot.assetType === 'renta_fija' ? `Tasa ${lot.annualRate || 0}% anual` : `${lot.quantity} × ${formatMoneyByCurrency(lot.buyPrice, lot.currency)}`}</span>
           <span>·</span>
-          <span>${lot.currency}</span>
+          <span>${lot.currency}${lot.currency === 'USD' && !lot.missingBuyFx ? ` @ $${Number(lot.buyFx).toFixed(2)}` : ''}</span>
+          ${lot.missingBuyFx ? '<span class="text-red" style="font-weight:700;">· ⚠️ Falta TC de compra</span>' : ''}
         </div>
         <div class="tx-asiento">
           Invertido: ${formatCurrency(lot.investedMXN)} · Hoy: ${formatCurrency(lot.currentValueMXN)}
@@ -2884,6 +2925,9 @@ function openInvestmentModal(existingLot = null, prefill = null) {
     const annualRateVal = vals?.annualRate ?? (src.annualRate ? String(src.annualRate) : '10.5');
     const dateVal = vals?.date ?? existingLot?.date ?? getTodayISO();
     const notesVal = vals?.notes ?? existingLot?.notes ?? '';
+    const currentFx = Number(appState.marketSettings?.usdMxn) || 20;
+    const fxVal = vals?.fxRate || (Number(existingLot?.fxRate) > 0 ? String(existingLot.fxRate) : String(currentFx));
+    const fxMissing = isEdit && existingLot?.currency === 'USD' && !(Number(existingLot?.fxRate) > 0);
 
     els.modalSheet.innerHTML = `
       <div class="sheet-handle"></div>
@@ -2970,6 +3014,16 @@ function openInvestmentModal(existingLot = null, prefill = null) {
           </div>
         </div>
 
+        <div id="inv-fx-wrap" class="form-group ${currencyVal === 'USD' ? '' : 'hidden'}">
+          <label class="form-label" for="inv-fx">Tipo de cambio de compra (MXN por 1 USD)</label>
+          <input id="inv-fx" class="input num" type="number" inputmode="decimal" step="0.0001" min="1" value="${escapeHTML(fxVal)}" />
+          <small style="color:${fxMissing ? 'var(--red)' : 'var(--text-secondary)'}; font-size:11.5px;">
+            ${fxMissing
+              ? '⚠️ Esta compra no tenía tipo de cambio guardado. Captura el que pagaste para que tu ganancia en pesos sea real.'
+              : 'El dólar al que pagaste. Se usa para tu costo real en pesos (no cambia aunque el dólar suba o baje).'}
+          </small>
+        </div>
+
         ${!isEdit && activosPago.length > 0 ? `
           <label class="checkbox-row">
             <input id="inv-sync-ledger" type="checkbox" checked />
@@ -3020,7 +3074,12 @@ function openInvestmentModal(existingLot = null, prefill = null) {
         annualRate: document.getElementById('inv-rate')?.value || '10.5',
         date: document.getElementById('inv-date')?.value || getTodayISO(),
         notes: document.getElementById('inv-notes')?.value || '',
+        fxRate: document.getElementById('inv-fx')?.value || '',
       });
+    });
+
+    document.getElementById('inv-currency')?.addEventListener('change', (e) => {
+      document.getElementById('inv-fx-wrap')?.classList.toggle('hidden', e.target.value !== 'USD');
     });
 
     els.modalSheet.querySelectorAll('[data-preset]').forEach((btn) => {
@@ -3101,16 +3160,28 @@ function openInvestmentModal(existingLot = null, prefill = null) {
         return;
       }
 
+      const fxInput = Number(document.getElementById('inv-fx')?.value) || 0;
+      const fxRate = currency === 'USD'
+        ? (fxInput > 1 ? Math.round(fxInput * 10000) / 10000 : (Number(appState.marketSettings?.usdMxn) || 20))
+        : null;
+      const syncLedger = !isEdit && Boolean(syncCheck?.checked);
+      const buyCommMXN = syncLedger
+        ? round2(Math.max(0, Number(document.getElementById('inv-buy-comm')?.value) || 0))
+        : round2(Number(existingLot?.buyCommissionMXN) || 0);
+
       const payload = {
         id: existingLot?.id || `inv_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         ticker,
         name,
         assetType,
         currency,
-        quantity,
+        quantity: roundQty(quantity),
         buyPrice,
         totalInvested,
         annualRate,
+        fxRate,
+        buyCommissionMXN: buyCommMXN,
+        ledgerTxId: existingLot?.ledgerTxId || null,
         currentPrice: existingLot?.currentPrice ?? null,
         date,
         notes,
@@ -3123,23 +3194,24 @@ function openInvestmentModal(existingLot = null, prefill = null) {
       } else {
         appState.investments.push(payload);
 
-        // Registrar compra descontando de GBM+ (Disponible) o cuenta elegida en Cuentas T
-        if (syncCheck?.checked) {
+        // Registrar compra descontando de GBM+ (Disponible) o cuenta elegida en Cuentas T.
+        // La comisión de compra forma parte del costo de adquisición (se suma a 104 Inversiones),
+        // así el costo del portafolio y el saldo contable coinciden y el ISR se calcula sobre la ganancia real.
+        if (syncLedger) {
           const sourceAccId = document.getElementById('inv-source-acc')?.value || 'acc_gbm_cash';
-          const buyCommMXN = round2(Math.max(0, Number(document.getElementById('inv-buy-comm')?.value) || 0));
-          const usdMxn = Number(appState.marketSettings?.usdMxn) || 20;
-          const amountMXN = currency === 'USD' ? round2(totalInvested * usdMxn) : totalInvested;
+          const amountMXN = currency === 'USD' ? round2(totalInvested * fxRate) : totalInvested;
           const totalOutMXN = round2(amountMXN + buyCommMXN);
+          const txId = `tx_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+          payload.ledgerTxId = txId;
 
           const lines = [
-            { accountId: 'acc_inversiones', side: 'debit', amount: amountMXN },
-            ...(buyCommMXN > 0 ? [{ accountId: 'acc_impuestos_inv', side: 'debit', amount: buyCommMXN }] : []),
+            { accountId: 'acc_inversiones', side: 'debit', amount: totalOutMXN },
             { accountId: sourceAccId, side: 'credit', amount: totalOutMXN },
           ];
 
           appState.transactions.push({
-            id: `tx_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-            kind: buyCommMXN > 0 ? 'poliza' : 'transferencia',
+            id: txId,
+            kind: 'transferencia',
             date,
             amount: totalOutMXN,
             concept: `Compra ${ticker} (${name})`,
@@ -3150,8 +3222,8 @@ function openInvestmentModal(existingLot = null, prefill = null) {
             lines,
             reviewStatus: 'pending',
             notes: [
-              currency === 'USD' ? `${formatMoneyByCurrency(totalInvested, 'USD')} @ $${usdMxn.toFixed(2)}` : '',
-              buyCommMXN > 0 ? `Comisión: ${formatCurrency(buyCommMXN)}` : '',
+              currency === 'USD' ? `${formatMoneyByCurrency(totalInvested, 'USD')} @ $${fxRate.toFixed(4)}` : '',
+              buyCommMXN > 0 ? `Comisión (incluida en costo): ${formatCurrency(buyCommMXN)}` : '',
               notes,
             ].filter(Boolean).join(' · '),
             createdAt: Date.now(),
@@ -3414,9 +3486,9 @@ function openSellInvestmentModal(holding) {
   const previewBox = document.getElementById('sell-preview-box');
 
   const estimateCostForQty = (q) => {
-    if (holding.totalQuantity <= 0) return 0;
-    const ratio = Math.min(1, Math.max(0, q / holding.totalQuantity));
-    return round2(holding.totalInvestedMXN * ratio);
+    if (!(q > 0)) return 0;
+    const qty = Math.min(q, holding.totalQuantity);
+    return consumeLotsFIFO(appState.investments, holding.key, qty, Number(appState.marketSettings?.usdMxn) || 20).costBasisMXN;
   };
 
   const updateSellPreview = () => {

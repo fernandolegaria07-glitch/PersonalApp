@@ -109,6 +109,123 @@ export function normalizeTicker(raw) {
     .replace(/\s+/g, '');
 }
 
+/**
+ * Redondeo para CANTIDADES (títulos, fracciones de acción, cripto): 8 decimales.
+ * Nunca usar round2 en cantidades: 0.0035 BTC se volvería 0.
+ */
+export function roundQty(n) {
+  return Math.round((Number(n) || 0) * 1e8) / 1e8;
+}
+
+/** Clave única de una posición (ticker + moneda + tipo de activo). */
+export function holdingKeyOf(lot) {
+  return `${normalizeTicker(lot?.ticker)}__${lot?.currency === 'USD' ? 'USD' : 'MXN'}__${lot?.assetType || 'accion'}`;
+}
+
+/**
+ * Tipo de cambio (MXN por 1 USD) con el que se PAGÓ el lote.
+ * Lotes en MXN → 1. Lotes antiguos en USD sin tipo de cambio guardado → usa el actual (marcado como faltante).
+ */
+export function getLotBuyFx(lot, currentUsdMxn) {
+  if (lot?.currency !== 'USD') return 1;
+  const fx = Number(lot?.fxRate);
+  return fx > 0 ? fx : currentUsdMxn;
+}
+
+/** Costo total en MXN del lote: monto pagado × tipo de cambio de compra + comisión de compra. */
+export function getLotCostMXN(lot, currentUsdMxn) {
+  const qty = Math.max(0, Number(lot?.quantity) || 0);
+  const investedNative = Number(lot?.totalInvested) || qty * (Number(lot?.buyPrice) || 0);
+  const comm = Math.max(0, Number(lot?.buyCommissionMXN) || 0);
+  return round2(investedNative * getLotBuyFx(lot, currentUsdMxn) + comm);
+}
+
+/**
+ * Migración idempotente de lotes antiguos:
+ *  - Cantidades limpias a 8 decimales.
+ *  - Lotes en USD sin `fxRate`: se recupera el tipo de cambio real del asiento contable de compra
+ *    ("Compra TICKER" con cargo a 104 Inversiones en la misma fecha). Si no existe, queda sin fxRate
+ *    y la interfaz pide capturarlo.
+ */
+export function migrateInvestmentLots(state) {
+  if (!state || !Array.isArray(state.investments)) return 0;
+  const usedTxIds = new Set(state.investments.map((l) => l.ledgerTxId).filter(Boolean));
+  let migrated = 0;
+
+  for (const lot of state.investments) {
+    if (lot.quantity != null) lot.quantity = roundQty(lot.quantity);
+    if (lot.currency !== 'USD' || Number(lot.fxRate) > 0) continue;
+
+    const ticker = normalizeTicker(lot.ticker);
+    const invested = Number(lot.totalInvested) || 0;
+    if (invested <= 0) continue;
+
+    const tx = (state.transactions || []).find((t) =>
+      !usedTxIds.has(t.id) &&
+      t.date === lot.date &&
+      String(t.concept || '').startsWith(`Compra ${ticker} `) &&
+      Array.isArray(t.lines) &&
+      t.lines.some((l) => l.accountId === 'acc_inversiones' && l.side === 'debit')
+    );
+    if (!tx) continue;
+
+    const invLine = tx.lines.find((l) => l.accountId === 'acc_inversiones' && l.side === 'debit');
+    const fx = Number(invLine.amount) / invested;
+    if (fx > 1 && fx < 100) {
+      lot.fxRate = Math.round(fx * 10000) / 10000;
+      lot.ledgerTxId = tx.id;
+      usedTxIds.add(tx.id);
+      migrated += 1;
+    }
+  }
+  return migrated;
+}
+
+/**
+ * Consume lotes FIFO (más antiguo primero) para vender `quantityToSell` de una posición.
+ * Devuelve el costo base exacto en MXN (con TC de compra y comisión prorrateada) y los lotes resultantes.
+ */
+export function consumeLotsFIFO(investments = [], holdingKey, quantityToSell, currentUsdMxn) {
+  const matching = investments
+    .filter((l) => holdingKeyOf(l) === holdingKey)
+    .sort((a, b) => (a.date || '').localeCompare(b.date || '') || (a.createdAt || 0) - (b.createdAt || 0));
+  const totalAvailQty = roundQty(matching.reduce((s, l) => s + (Number(l.quantity) || 0), 0));
+  const soldQtyByLot = new Map();
+
+  let remaining = roundQty(quantityToSell);
+  let costBasisMXN = 0;
+  for (const lot of matching) {
+    if (remaining <= 0) break;
+    const lotQty = Number(lot.quantity) || 0;
+    const take = Math.min(lotQty, remaining);
+    const ratio = lotQty > 0 ? take / lotQty : 1;
+    costBasisMXN += getLotCostMXN(lot, currentUsdMxn) * ratio;
+    soldQtyByLot.set(lot, take);
+    remaining = roundQty(remaining - take);
+  }
+
+  const updatedLots = [];
+  for (const lot of investments) {
+    if (!soldQtyByLot.has(lot)) {
+      updatedLots.push(lot);
+      continue;
+    }
+    const lotQty = Number(lot.quantity) || 0;
+    const leftQty = roundQty(lotQty - soldQtyByLot.get(lot));
+    if (leftQty <= 0) continue; // lote vendido por completo
+    const keepRatio = leftQty / lotQty;
+    const investedNative = Number(lot.totalInvested) || lotQty * (Number(lot.buyPrice) || 0);
+    updatedLots.push({
+      ...lot,
+      quantity: leftQty,
+      totalInvested: round2(investedNative * keepRatio),
+      buyCommissionMXN: round2((Number(lot.buyCommissionMXN) || 0) * keepRatio),
+    });
+  }
+
+  return { costBasisMXN: round2(costBasisMXN), updatedLots, totalAvailQty, matchingLots: matching };
+}
+
 export function formatMoneyByCurrency(amount, currency = 'MXN') {
   const val = Number(amount) || 0;
   if (currency === 'USD') {
@@ -129,11 +246,23 @@ export function evaluateLot(lot, marketQuotes = {}, marketSettings = {}) {
   const usdMxn = Number(marketSettings?.usdMxn) > 0 ? Number(marketSettings.usdMxn) : 20;
   const ticker = normalizeTicker(lot.ticker);
   const currency = lot.currency === 'USD' ? 'USD' : 'MXN';
-  const fx = currency === 'USD' ? usdMxn : 1;
+  const fx = currency === 'USD' ? usdMxn : 1; // tipo de cambio de HOY (para valor actual)
+  const buyFx = getLotBuyFx({ ...lot, currency }, usdMxn); // tipo de cambio de la COMPRA (para costo)
+  const missingBuyFx = currency === 'USD' && !(Number(lot.fxRate) > 0);
+  const buyCommissionMXN = Math.max(0, Number(lot.buyCommissionMXN) || 0);
   const qty = Math.max(0, Number(lot.quantity) || 0);
   const buyPrice = Math.max(0, Number(lot.buyPrice) || 0);
   const investedNative = round2(Number(lot.totalInvested) || qty * buyPrice);
-  const investedMXN = round2(investedNative * fx);
+  const investedMXN = round2(investedNative * buyFx + buyCommissionMXN);
+
+  // Desglose de la ganancia: por precio del activo, por tipo de cambio y comisiones de compra.
+  const splitGain = (currentValueNative) => ({
+    priceGainMXN: round2((currentValueNative - investedNative) * buyFx),
+    fxGainMXN: round2(currentValueNative * (fx - buyFx)),
+    buyCommissionMXN: round2(buyCommissionMXN),
+    buyFx,
+    missingBuyFx,
+  });
 
   if (lot.assetType === 'renta_fija') {
     const annualRate = Math.max(0, Number(lot.annualRate) || 0);
@@ -160,6 +289,7 @@ export function evaluateLot(lot, marketQuotes = {}, marketSettings = {}) {
       dayChangePct: null,
       priceSource: 'tasa_anual',
       daysElapsed,
+      ...splitGain(currentValueNative),
     };
   }
 
@@ -217,6 +347,7 @@ export function evaluateLot(lot, marketQuotes = {}, marketSettings = {}) {
     dayChangePct: hasQuote && typeof quote.changePct === 'number' ? round2(quote.changePct) : null,
     priceSource,
     quoteUpdatedAt: hasQuote ? quote.updatedAt : null,
+    ...splitGain(currentValueNative),
   };
 }
 
@@ -251,14 +382,22 @@ export function computePortfolioSummary(investments = [], marketQuotes = {}, mar
       priceSource: lot.priceSource,
       quoteUpdatedAt: lot.quoteUpdatedAt,
       annualRate: lot.annualRate || 0,
+      priceGainMXN: 0,
+      fxGainMXN: 0,
+      buyCommissionMXN: 0,
+      missingFxLots: 0,
       lots: [],
     };
 
-    existing.totalQuantity = round2(existing.totalQuantity + (Number(lot.quantity) || 0));
+    existing.totalQuantity = roundQty(existing.totalQuantity + (Number(lot.quantity) || 0));
     existing.totalInvestedNative = round2(existing.totalInvestedNative + lot.investedNative);
     existing.totalInvestedMXN = round2(existing.totalInvestedMXN + lot.investedMXN);
     existing.currentValueNative = round2(existing.currentValueNative + lot.currentValueNative);
     existing.currentValueMXN = round2(existing.currentValueMXN + lot.currentValueMXN);
+    existing.priceGainMXN = round2(existing.priceGainMXN + lot.priceGainMXN);
+    existing.fxGainMXN = round2(existing.fxGainMXN + lot.fxGainMXN);
+    existing.buyCommissionMXN = round2(existing.buyCommissionMXN + lot.buyCommissionMXN);
+    if (lot.missingBuyFx) existing.missingFxLots += 1;
     existing.lots.push(lot);
 
     if (lot.priceSource === 'live' || lot.priceSource === 'manual') {
@@ -277,8 +416,9 @@ export function computePortfolioSummary(investments = [], marketQuotes = {}, mar
   let totalCurrentValueMXN = 0;
 
   const holdings = [...holdingsMap.values()].map((h) => {
+    // Precio promedio sin redondear a 2 decimales (cripto / precios < $1 necesitan más precisión)
     const avgBuyPriceNative = h.totalQuantity > 0
-      ? round2(h.totalInvestedNative / h.totalQuantity)
+      ? Number((h.totalInvestedNative / h.totalQuantity).toFixed(6))
       : h.totalInvestedNative;
     const gainMXN = round2(h.currentValueMXN - h.totalInvestedMXN);
     const returnPct = h.totalInvestedMXN > 0 ? round2((gainMXN / h.totalInvestedMXN) * 100) : 0;
@@ -301,6 +441,10 @@ export function computePortfolioSummary(investments = [], marketQuotes = {}, mar
 
   const totalGainMXN = round2(totalCurrentValueMXN - totalInvestedMXN);
   const totalReturnPct = totalInvestedMXN > 0 ? round2((totalGainMXN / totalInvestedMXN) * 100) : 0;
+  const totalPriceGainMXN = round2(holdings.reduce((s, h) => s + h.priceGainMXN, 0));
+  const totalFxGainMXN = round2(holdings.reduce((s, h) => s + h.fxGainMXN, 0));
+  const totalBuyCommissionMXN = round2(holdings.reduce((s, h) => s + h.buyCommissionMXN, 0));
+  const missingFxLots = holdings.reduce((s, h) => s + h.missingFxLots, 0);
 
   // Distribución por tipo de activo
   const byTypeMap = new Map();
@@ -342,6 +486,10 @@ export function computePortfolioSummary(investments = [], marketQuotes = {}, mar
     totalCurrentValueMXN,
     totalGainMXN,
     totalReturnPct,
+    totalPriceGainMXN,
+    totalFxGainMXN,
+    totalBuyCommissionMXN,
+    missingFxLots,
     holdings: holdingsWithWeight,
     allocationByType,
     bestHolding,
@@ -590,19 +738,18 @@ export function executeInvestmentSale(state, {
 }) {
   const usdMxn = Number(state.marketSettings?.usdMxn) > 0 ? Number(state.marketSettings.usdMxn) : 20;
   const investments = state.investments || [];
-  const matchingLots = investments
-    .filter((l) => `${normalizeTicker(l.ticker)}__${l.currency === 'USD' ? 'USD' : 'MXN'}__${l.assetType || 'accion'}` === holdingKey)
-    .sort((a, b) => (a.date || '').localeCompare(b.date || '') || (a.createdAt || 0) - (b.createdAt || 0));
+  const matchingLots = investments.filter((l) => holdingKeyOf(l) === holdingKey);
 
   if (matchingLots.length === 0) {
     throw new Error('No se encontraron compras activas para este activo.');
   }
 
-  const totalAvailQty = round2(matchingLots.reduce((s, l) => s + (Number(l.quantity) || 0), 0));
-  const qtySell = Number(quantityToSell) || 0;
-  if (qtySell <= 0 || qtySell > totalAvailQty + 0.0001) {
+  const totalAvailQty = roundQty(matchingLots.reduce((s, l) => s + (Number(l.quantity) || 0), 0));
+  let qtySell = roundQty(quantityToSell);
+  if (qtySell <= 0 || qtySell > totalAvailQty + 1e-8) {
     throw new Error(`Cantidad a vender inválida (disponible: ${totalAvailQty}).`);
   }
+  qtySell = Math.min(qtySell, totalAvailQty);
 
   const grossMXN = round2(Number(grossProceedsMXN) || 0);
   const commMXN = round2(Math.max(0, Number(commissionMXN) || 0));
@@ -614,43 +761,10 @@ export function executeInvestmentSale(state, {
     throw new Error('El monto neto después de impuestos y comisiones no puede ser negativo.');
   }
 
-  // Reducir lotes FIFO y calcular costo base exacto en MXN
-  let remainingToSell = qtySell;
-  let costBasisMXN = 0;
-  const updatedLots = [];
+  // Reducir lotes FIFO: costo base = monto pagado × TC de compra de cada lote + comisión de compra prorrateada
   const sampleLot = matchingLots[0];
   const lotCurrency = sampleLot.currency === 'USD' ? 'USD' : 'MXN';
-  const fx = lotCurrency === 'USD' ? usdMxn : 1;
-
-  for (const lot of investments) {
-    const key = `${normalizeTicker(lot.ticker)}__${lot.currency === 'USD' ? 'USD' : 'MXN'}__${lot.assetType || 'accion'}`;
-    if (key !== holdingKey || remainingToSell <= 0.000001) {
-      updatedLots.push(lot);
-      continue;
-    }
-
-    const lotQty = Number(lot.quantity) || 0;
-    const lotInvestedNative = round2(Number(lot.totalInvested) || lotQty * (Number(lot.buyPrice) || 0));
-
-    if (lotQty <= remainingToSell + 0.000001) {
-      // Lote vendido por completo
-      costBasisMXN = round2(costBasisMXN + lotInvestedNative * fx);
-      remainingToSell = Math.max(0, remainingToSell - lotQty);
-    } else {
-      // Venta parcial del lote
-      const ratio = remainingToSell / lotQty;
-      const soldNative = round2(lotInvestedNative * ratio);
-      const leftNative = round2(lotInvestedNative - soldNative);
-      const leftQty = Number((lotQty - remainingToSell).toFixed(6));
-      costBasisMXN = round2(costBasisMXN + soldNative * fx);
-      remainingToSell = 0;
-      updatedLots.push({
-        ...lot,
-        quantity: leftQty,
-        totalInvested: leftNative,
-      });
-    }
-  }
+  const { costBasisMXN, updatedLots } = consumeLotsFIFO(investments, holdingKey, qtySell, usdMxn);
 
   const grossGainLossMXN = round2(grossMXN - costBasisMXN);
   const netGainLossMXN = round2(netProceedsMXN - costBasisMXN);
@@ -763,7 +877,7 @@ export async function fetchUsdMxnRate(marketSettings = {}) {
       if (res.ok) {
         const data = await res.json();
         const rate = Number(data?.rate);
-        if (rate > 0) return { rate: round2(rate), source: 'Spot Interbancario (MXN=X)' };
+        if (rate > 0) return { rate: Math.round(rate * 10000) / 10000, source: 'Spot Interbancario (MXN=X)' };
       }
     } catch {
       // Fallback below
@@ -778,7 +892,7 @@ export async function fetchUsdMxnRate(marketSettings = {}) {
     if (res.ok) {
       const data = await res.json();
       const rate = Number(data?.rates?.MXN);
-      if (rate > 0) return { rate: round2(rate), source: 'Interbancario (ER-API)' };
+      if (rate > 0) return { rate: Math.round(rate * 10000) / 10000, source: 'Interbancario (ER-API)' };
     }
   } catch {
     // Fallback below
@@ -792,7 +906,7 @@ export async function fetchUsdMxnRate(marketSettings = {}) {
     if (res.ok) {
       const data = await res.json();
       const rate = Number(data?.usd?.mxn);
-      if (rate > 0) return { rate: round2(rate), source: 'Interbancario (CDN)' };
+      if (rate > 0) return { rate: Math.round(rate * 10000) / 10000, source: 'Interbancario (CDN)' };
     }
   } catch {
     // Fallback below
@@ -806,7 +920,7 @@ export async function fetchUsdMxnRate(marketSettings = {}) {
     if (res.ok) {
       const data = await res.json();
       const rate = Number(data?.rates?.MXN);
-      if (rate > 0) return { rate: round2(rate), source: 'Frankfurter (BCE)' };
+      if (rate > 0) return { rate: Math.round(rate * 10000) / 10000, source: 'Frankfurter (BCE)' };
     }
   } catch {
     // Fallback below
@@ -820,7 +934,7 @@ export async function fetchUsdMxnRate(marketSettings = {}) {
     if (res.ok) {
       const data = await res.json();
       const rate = Number(data?.price);
-      if (rate > 0) return { rate: round2(rate), source: 'Spot 24/7 (Binance)' };
+      if (rate > 0) return { rate: Math.round(rate * 10000) / 10000, source: 'Spot 24/7 (Binance)' };
     }
   } catch {
     // Offline
