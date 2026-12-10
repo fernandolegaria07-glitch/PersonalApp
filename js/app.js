@@ -35,6 +35,9 @@ import {
   normalizeTicker,
   roundQty,
   consumeLotsFIFO,
+  findLotLedgerTx,
+  syncLotLedgerOnEdit,
+  removeLotFromLedger,
   formatMoneyByCurrency,
   computePortfolioSummary,
   computeMonthlyInvestmentReport,
@@ -3182,15 +3185,27 @@ function openInvestmentModal(existingLot = null, prefill = null) {
         fxRate,
         buyCommissionMXN: buyCommMXN,
         ledgerTxId: existingLot?.ledgerTxId || null,
+        ledgerSourceAccountId: existingLot?.ledgerSourceAccountId || null,
         currentPrice: existingLot?.currentPrice ?? null,
         date,
         notes,
         createdAt: existingLot?.createdAt || Date.now(),
       };
 
+      let editLedgerMsg = '';
       if (isEdit) {
         const idx = appState.investments.findIndex((l) => l.id === existingLot.id);
         if (idx >= 0) appState.investments[idx] = payload;
+        // Mantener Cuentas T al día con la compra editada (solo si estaba registrada en el libro)
+        const sync = syncLotLedgerOnEdit(appState, existingLot, payload, Number(appState.marketSettings?.usdMxn) || 20);
+        if (sync.action !== 'none' && Math.abs(sync.deltaMXN) >= 0.01) {
+          const sign = sync.deltaMXN > 0 ? '+' : '';
+          editLedgerMsg = sync.action === 'updated'
+            ? ` · asiento ajustado (${sign}${formatCurrency(sync.deltaMXN)})`
+            : ` · asiento de ajuste creado (${sign}${formatCurrency(sync.deltaMXN)})`;
+        } else if (sync.action === 'updated') {
+          editLedgerMsg = ' · asiento sincronizado';
+        }
       } else {
         appState.investments.push(payload);
 
@@ -3203,6 +3218,7 @@ function openInvestmentModal(existingLot = null, prefill = null) {
           const totalOutMXN = round2(amountMXN + buyCommMXN);
           const txId = `tx_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
           payload.ledgerTxId = txId;
+          payload.ledgerSourceAccountId = sourceAccId;
 
           const lines = [
             { accountId: 'acc_inversiones', side: 'debit', amount: totalOutMXN },
@@ -3232,14 +3248,33 @@ function openInvestmentModal(existingLot = null, prefill = null) {
       }
 
       closeModal();
-      persistAndRender(isEdit ? 'Inversión actualizada' : `${ticker} agregado al portafolio`);
+      persistAndRender(isEdit ? `Inversión actualizada${editLedgerMsg}` : `${ticker} agregado al portafolio`);
     });
 
     document.getElementById('inv-delete')?.addEventListener('click', () => {
       if (!confirm('¿Eliminar esta compra de tu portafolio?')) return;
+
+      let ledgerMsg = '';
+      if (existingLot.ledgerTxId) {
+        const usdMxn = Number(appState.marketSettings?.usdMxn) || 20;
+        const liveTx = findLotLedgerTx(appState, existingLot);
+        const srcId = liveTx?.lines?.find((l) => l.side === 'credit')?.accountId || existingLot.ledgerSourceAccountId || 'acc_gbm_cash';
+        const srcName = getAccount(srcId)?.name || 'tu cuenta';
+        const undo = confirm(
+          `Esta compra también está en tus Cuentas T.\n\n` +
+          `Aceptar: quitarla también de Cuentas T (el dinero regresa a "${srcName}").\n` +
+          `Cancelar: borrarla solo del portafolio y dejar Cuentas T como están.`
+        );
+        if (undo) {
+          const res = removeLotFromLedger(appState, existingLot, usdMxn);
+          if (res.action === 'deleted') ledgerMsg = ` · asiento eliminado (${formatCurrency(res.amountMXN)} regresan a ${srcName})`;
+          else if (res.action === 'reversed') ledgerMsg = ` · reversa registrada (${formatCurrency(res.amountMXN)} regresan a ${srcName})`;
+        }
+      }
+
       appState.investments = appState.investments.filter((l) => l.id !== existingLot.id);
       closeModal();
-      persistAndRender('Compra eliminada');
+      persistAndRender(`Compra eliminada${ledgerMsg}`);
     });
   };
 

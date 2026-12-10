@@ -154,31 +154,151 @@ export function migrateInvestmentLots(state) {
 
   for (const lot of state.investments) {
     if (lot.quantity != null) lot.quantity = roundQty(lot.quantity);
-    if (lot.currency !== 'USD' || Number(lot.fxRate) > 0) continue;
+    if (lot.ledgerTxId) continue;
 
     const ticker = normalizeTicker(lot.ticker);
     const invested = Number(lot.totalInvested) || 0;
     if (invested <= 0) continue;
+    const isUsd = lot.currency === 'USD';
+    const hasFx = Number(lot.fxRate) > 0;
 
-    const tx = (state.transactions || []).find((t) =>
-      !usedTxIds.has(t.id) &&
-      t.date === lot.date &&
-      String(t.concept || '').startsWith(`Compra ${ticker} `) &&
-      Array.isArray(t.lines) &&
-      t.lines.some((l) => l.accountId === 'acc_inversiones' && l.side === 'debit')
-    );
+    const tx = (state.transactions || []).find((t) => {
+      if (usedTxIds.has(t.id) || t.date !== lot.date) return false;
+      if (!String(t.concept || '').startsWith(`Compra ${ticker} `)) return false;
+      const invLine = getInvDebitLine(t);
+      if (!invLine) return false;
+      // USD sin TC: cualquier monto sirve (de ahí se deduce el TC). Si ya conocemos el costo, debe coincidir.
+      if (isUsd && !hasFx) return true;
+      return Math.abs(Number(invLine.amount) - getLotCostMXN(lot, 0)) < 0.01;
+    });
     if (!tx) continue;
 
-    const invLine = tx.lines.find((l) => l.accountId === 'acc_inversiones' && l.side === 'debit');
-    const fx = Number(invLine.amount) / invested;
-    if (fx > 1 && fx < 100) {
+    if (isUsd && !hasFx) {
+      const fx = Number(getInvDebitLine(tx).amount) / invested;
+      if (!(fx > 1 && fx < 100)) continue;
       lot.fxRate = Math.round(fx * 10000) / 10000;
-      lot.ledgerTxId = tx.id;
-      usedTxIds.add(tx.id);
-      migrated += 1;
     }
+    lot.ledgerTxId = tx.id;
+    lot.ledgerSourceAccountId = tx.lines.find((l) => l.side === 'credit')?.accountId || null;
+    usedTxIds.add(tx.id);
+    migrated += 1;
   }
   return migrated;
+}
+
+/* =========================================================
+   SINCRONÍA COMPRA ↔ ASIENTO CONTABLE (editar / borrar compras)
+   ========================================================= */
+
+const getInvDebitLine = (tx) =>
+  (tx?.lines || []).find((l) => l.accountId === 'acc_inversiones' && l.side === 'debit') || null;
+
+/** Asiento de compra vinculado al lote que sigue vivo en el periodo actual (no archivado por un cierre). */
+export function findLotLedgerTx(state, lot) {
+  if (!lot?.ledgerTxId) return null;
+  return (state.transactions || []).find((t) => t.id === lot.ledgerTxId) || null;
+}
+
+function recalcTxAmount(tx) {
+  tx.amount = round2(tx.lines.filter((l) => l.side === 'debit').reduce((s, l) => s + (Number(l.amount) || 0), 0));
+}
+
+function pushAdjustmentTx(state, { concept, date, amount, sourceAccountId, increaseInvestment, notes }) {
+  const amt = round2(Math.abs(amount));
+  if (amt < 0.01) return null;
+  const inv = { accountId: 'acc_inversiones', side: increaseInvestment ? 'debit' : 'credit', amount: amt };
+  const src = { accountId: sourceAccountId, side: increaseInvestment ? 'credit' : 'debit', amount: amt };
+  const tx = {
+    id: `tx_invadj_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    kind: 'transferencia',
+    date,
+    amount: amt,
+    concept,
+    primaryAccountId: increaseInvestment ? sourceAccountId : 'acc_inversiones',
+    secondaryAccountId: increaseInvestment ? 'acc_inversiones' : sourceAccountId,
+    debitAccountId: increaseInvestment ? 'acc_inversiones' : sourceAccountId,
+    creditAccountId: increaseInvestment ? sourceAccountId : 'acc_inversiones',
+    lines: increaseInvestment ? [inv, src] : [src, inv],
+    reviewStatus: 'pending',
+    notes,
+    createdAt: Date.now(),
+  };
+  state.transactions.push(tx);
+  return tx;
+}
+
+/**
+ * Al editar una compra, ajusta su asiento contable por la DIFERENCIA de costo (nuevo − anterior).
+ * - Asiento vivo: modifica las líneas de 104 Inversiones y de la cuenta origen; conserva el resto
+ *   (p. ej. la línea de comisión de asientos antiguos) y sincroniza fecha y concepto.
+ * - Asiento archivado por un cierre de periodo: crea un asiento de ajuste con la fecha de hoy.
+ * - Compra sin asiento vinculado: no toca Cuentas T.
+ * @returns {{ action: 'updated'|'adjusted'|'none', deltaMXN: number, txId?: string }}
+ */
+export function syncLotLedgerOnEdit(state, oldLot, newLot, currentUsdMxn) {
+  if (!oldLot?.ledgerTxId) return { action: 'none', deltaMXN: 0 };
+  const deltaMXN = round2(getLotCostMXN(newLot, currentUsdMxn) - getLotCostMXN(oldLot, currentUsdMxn));
+  const ticker = normalizeTicker(newLot.ticker);
+  const tx = findLotLedgerTx(state, oldLot);
+
+  if (tx) {
+    const invLine = getInvDebitLine(tx);
+    const srcLine = (tx.lines || []).find((l) => l.side === 'credit');
+    if (invLine && srcLine) {
+      const newInv = round2(Number(invLine.amount) + deltaMXN);
+      const newSrc = round2(Number(srcLine.amount) + deltaMXN);
+      if (newInv > 0 && newSrc > 0) {
+        invLine.amount = newInv;
+        srcLine.amount = newSrc;
+        tx.date = newLot.date || tx.date;
+        tx.concept = `Compra ${ticker} (${newLot.name || ticker})`;
+        tx.reviewStatus = 'pending';
+        recalcTxAmount(tx);
+        return { action: 'updated', deltaMXN, txId: tx.id };
+      }
+    }
+  }
+
+  if (Math.abs(deltaMXN) < 0.01) return { action: 'none', deltaMXN: 0 };
+  const adj = pushAdjustmentTx(state, {
+    concept: `Ajuste compra ${ticker}`,
+    date: getTodayISO(),
+    amount: deltaMXN,
+    sourceAccountId: tx?.lines?.find((l) => l.side === 'credit')?.accountId || newLot.ledgerSourceAccountId || 'acc_gbm_cash',
+    increaseInvestment: deltaMXN > 0,
+    notes: 'Corrección por edición de una compra cuyo asiento original ya no es editable.',
+  });
+  return { action: 'adjusted', deltaMXN, txId: adj?.id };
+}
+
+/**
+ * Al borrar una compra, quita su efecto en Cuentas T:
+ * - Asiento vivo e intacto (el lote no se ha vendido parcialmente): se elimina el asiento.
+ * - Asiento archivado o lote parcialmente vendido: asiento de reversa por el costo restante,
+ *   devolviendo el dinero a la cuenta origen.
+ * @returns {{ action: 'deleted'|'reversed'|'none', amountMXN: number, accountId?: string }}
+ */
+export function removeLotFromLedger(state, lot, currentUsdMxn) {
+  if (!lot?.ledgerTxId) return { action: 'none', amountMXN: 0 };
+  const costMXN = getLotCostMXN(lot, currentUsdMxn);
+  const tx = findLotLedgerTx(state, lot);
+  const sourceAccountId = tx?.lines?.find((l) => l.side === 'credit')?.accountId || lot.ledgerSourceAccountId || 'acc_gbm_cash';
+
+  const invLine = getInvDebitLine(tx);
+  if (tx && invLine && Math.abs(Number(invLine.amount) - costMXN) < 0.01) {
+    state.transactions = state.transactions.filter((t) => t.id !== tx.id);
+    return { action: 'deleted', amountMXN: round2(Number(invLine.amount)), accountId: sourceAccountId };
+  }
+
+  const rev = pushAdjustmentTx(state, {
+    concept: `Reversa compra ${normalizeTicker(lot.ticker)}`,
+    date: getTodayISO(),
+    amount: costMXN,
+    sourceAccountId,
+    increaseInvestment: false,
+    notes: 'Compra eliminada del portafolio: se devuelve su costo restante a la cuenta origen.',
+  });
+  return rev ? { action: 'reversed', amountMXN: costMXN, accountId: sourceAccountId } : { action: 'none', amountMXN: 0 };
 }
 
 /**

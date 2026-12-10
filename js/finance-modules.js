@@ -296,47 +296,77 @@ export function advanceMonthsClamped(isoDate, monthsToAdd, forcedDay = null) {
   return formatLocalDateISO(new Date(targetYear, targetMonth, clampedDay));
 }
 
-export function getRecurringDueDates(rule, upToISO = getTodayISO()) {
+function daysBetweenISO(fromISO, toISO) {
+  const [y1, m1, d1] = fromISO.split('-').map(Number);
+  const [y2, m2, d2] = toISO.split('-').map(Number);
+  return Math.round((Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1)) / 86400000);
+}
+
+function monthsBetweenISO(fromISO, toISO) {
+  const [y1, m1] = fromISO.split('-').map(Number);
+  const [y2, m2] = toISO.split('-').map(Number);
+  return (y2 - y1) * 12 + (m2 - m1);
+}
+
+/**
+ * Fechas de una regla recurrente entre `fromISO` (opcional) y `upToISO`, ambos incluidos.
+ * El cálculo salta directamente a la primera ocurrencia >= fromISO, así una regla que empezó
+ * hace años sigue funcionando: el tope de 120 solo limita cuántas fechas se devuelven por llamada.
+ */
+export function getRecurringDueDates(rule, upToISO = getTodayISO(), fromISO = null) {
   if (!rule || rule.paused || !rule.startDate) return [];
   if (rule.startDate > upToISO) return [];
 
+  const lowerISO = fromISO && fromISO > rule.startDate ? fromISO : rule.startDate;
+  if (lowerISO > upToISO) return [];
+
   const dates = [];
   const freq = rule.frequency || 'mensual';
-  const maxOccurrences = 120; // Seguridad contra loops infinitos
+  const maxOccurrences = 120; // Seguridad contra loops infinitos (por llamada)
 
   if (freq === 'semanal' || freq === 'quincenal') {
     const step = freq === 'semanal' ? 7 : 14;
-    let cursor = rule.startDate;
-    let count = 0;
-    while (cursor <= upToISO && count < maxOccurrences) {
+    const skipSteps = Math.max(0, Math.ceil(daysBetweenISO(rule.startDate, lowerISO) / step));
+    let cursor = addDaysISO(rule.startDate, skipSteps * step);
+    while (cursor <= upToISO && dates.length < maxOccurrences) {
       dates.push(cursor);
       cursor = addDaysISO(cursor, step);
-      count += 1;
     }
   } else if (freq === 'mensual') {
-    let step = 0;
-    while (step < maxOccurrences) {
+    // Empieza un mes antes del límite inferior por los días recortados (ej. 31 → 30/28)
+    let step = Math.max(0, monthsBetweenISO(rule.startDate, lowerISO) - 1);
+    while (dates.length < maxOccurrences) {
       const candidate = advanceMonthsClamped(rule.startDate, step);
       if (candidate > upToISO) break;
-      dates.push(candidate);
+      if (candidate >= lowerISO) dates.push(candidate);
       step += 1;
     }
   } else if (freq === 'dia_mes') {
     const dayOfMonth = Math.max(1, Math.min(31, Number(rule.dayOfMonth) || parseLocalDate(rule.startDate).getDate()));
     const startDt = parseLocalDate(rule.startDate);
-    let step = 0;
-    while (step < maxOccurrences) {
+    let step = Math.max(0, monthsBetweenISO(rule.startDate, lowerISO) - 1);
+    while (dates.length < maxOccurrences) {
       const baseMonthISO = formatLocalDateISO(new Date(startDt.getFullYear(), startDt.getMonth() + step, 1));
       const candidate = advanceMonthsClamped(baseMonthISO, 0, dayOfMonth);
       if (candidate > upToISO) break;
-      if (candidate >= rule.startDate) {
-        dates.push(candidate);
-      }
+      if (candidate >= lowerISO) dates.push(candidate);
       step += 1;
     }
   }
 
   return dates;
+}
+
+/** Última fecha ya generada de una regla (según recurringExecutions), o null. */
+export function getLastRecurringExecutionISO(ruleId, recurringExecutions = {}) {
+  const prefix = `${ruleId}__`;
+  let last = null;
+  for (const key of Object.keys(recurringExecutions || {})) {
+    if (!key.startsWith(prefix)) continue;
+    const iso = key.slice(prefix.length);
+    if (!last || iso > last) last = iso;
+  }
+  return last;
 }
 
 /**
@@ -352,7 +382,10 @@ export function processRecurringRules(state, todayISO = getTodayISO()) {
 
   for (const rule of rules) {
     if (rule.paused) continue;
-    const dueDates = getRecurringDueDates(rule, todayISO);
+    // Continuar desde la última fecha generada (no desde el inicio), para que el tope de 120
+    // nunca detenga una regla antigua.
+    const lastExecISO = getLastRecurringExecutionISO(rule.id, state.recurringExecutions);
+    const dueDates = getRecurringDueDates(rule, todayISO, lastExecISO);
     const debitAcc = accountMap.get(rule.debitAccountId);
     const creditAcc = accountMap.get(rule.creditAccountId);
     if (!debitAcc || !creditAcc) continue;
@@ -838,7 +871,7 @@ export function computeMonthlyCashFlowCalendar(state, monthISO = getCurrentMonth
       delta = round2(delta);
       if (Math.abs(delta) < 0.01) continue;
 
-      const dates = getRecurringDueDates(rule, monthEndISO).filter((dt) => dt >= monthStartISO && dt <= monthEndISO);
+      const dates = getRecurringDueDates(rule, monthEndISO, monthStartISO);
       for (const dt of dates) {
         const execKey = `${rule.id}__${dt}`;
         if (recurringExecs[execKey]) continue; // Ya existe como movimiento real
