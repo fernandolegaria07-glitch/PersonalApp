@@ -2152,6 +2152,37 @@ button, input, select, textarea {
   color: var(--text-secondary);
 }
 
+/* Desglose de ganancia: por precio / por dólar / comisiones */
+.gain-split {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin-top: 6px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.gain-split-item {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+}
+
+.gain-split-item strong {
+  font-weight: 740;
+}
+
+.gain-split-warn {
+  margin-top: 6px;
+  padding: 6px 9px;
+  border-radius: 10px;
+  background: var(--red-soft);
+  color: var(--red);
+  font-size: 11.5px;
+  font-weight: 650;
+  line-height: 1.35;
+}
+
 .live-dot {
   display: inline-block;
   width: 7px;

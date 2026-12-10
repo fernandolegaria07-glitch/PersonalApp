@@ -5,6 +5,7 @@
  */
 import { DEFAULT_ACCOUNTS, getNextAccountCode } from './accounting.js';
 import { DEFAULT_PRESETS } from './finance-modules.js';
+import { migrateInvestmentLots } from './investments.js';
 import {
   initSQLiteEngine,
   isSQLiteReady,
@@ -202,7 +203,7 @@ export function sanitizeState(raw) {
       }))
     : [];
 
-  return {
+  const sanitized = {
     version: 3,
     theme: ['auto', 'light', 'dark'].includes(raw.theme) ? raw.theme : 'auto',
     accounts,
@@ -234,6 +235,10 @@ export function sanitizeState(raw) {
     alerts: Array.isArray(raw.alerts) ? raw.alerts : [],
     closedPeriods: Array.isArray(raw.closedPeriods) ? raw.closedPeriods : [],
   };
+
+  // Recupera el tipo de cambio de compra de lotes antiguos en USD y limpia cantidades (idempotente)
+  migrateInvestmentLots(sanitized);
+  return sanitized;
 }
 
 function buildBackupSummary(sanitized, exportedAt = null) {
