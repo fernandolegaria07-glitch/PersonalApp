@@ -23,6 +23,7 @@ export function getInitialState() {
   return {
     version: 3,
     theme: 'auto', // 'auto' | 'light' | 'dark'
+    simpleMode: false, // true: textos sin términos contables (Entró / Salió / Te queda)
     accounts: structuredClone(DEFAULT_ACCOUNTS),
     transactions: [],
     tasks: [],
@@ -242,6 +243,7 @@ export function sanitizeState(raw) {
   const sanitized = {
     version: 3,
     theme: ['auto', 'light', 'dark'].includes(raw.theme) ? raw.theme : 'auto',
+    simpleMode: raw.simpleMode === true,
     accounts,
     transactions,
     tasks: Array.isArray(raw.tasks) ? raw.tasks : [],

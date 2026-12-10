@@ -423,6 +423,7 @@ export function writeStateToDatabase(db, state) {
     const stmtSet = db.prepare('INSERT INTO app_settings (key, value_json) VALUES (?, ?)');
     stmtSet.run(['version', JSON.stringify(state.version ?? 3)]);
     stmtSet.run(['theme', JSON.stringify(state.theme || 'auto')]);
+    stmtSet.run(['simpleMode', JSON.stringify(state.simpleMode === true)]);
     stmtSet.run(['marketSettings', JSON.stringify(state.marketSettings || {})]);
     stmtSet.free();
 
@@ -1009,6 +1010,7 @@ export function readStateFromDatabase(db) {
   return {
     version: settingsMap.version ?? 3,
     theme: settingsMap.theme || 'auto',
+    simpleMode: settingsMap.simpleMode === true,
     marketSettings: settingsMap.marketSettings || {},
     accounts,
     transactions,

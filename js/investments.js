@@ -473,6 +473,28 @@ export function evaluateLot(lot, marketQuotes = {}, marketSettings = {}) {
 }
 
 /**
+ * Porcentajes enteros que suman exactamente 100 (método del mayor residuo).
+ * Con Math.round simple, tres activos de 33.3% daban 99% en total.
+ */
+export function percentagesSumming100(values = []) {
+  const nums = values.map((v) => Math.max(0, Number(v) || 0));
+  const total = nums.reduce((s, v) => s + v, 0);
+  if (total <= 0) return nums.map(() => 0);
+  const raw = nums.map((v) => (v / total) * 100);
+  const floors = raw.map(Math.floor);
+  let remaining = 100 - floors.reduce((s, v) => s + v, 0);
+  const order = raw
+    .map((v, i) => ({ i, frac: v - Math.floor(v) }))
+    .sort((a, b) => b.frac - a.frac);
+  for (const { i } of order) {
+    if (remaining <= 0) break;
+    floors[i] += 1;
+    remaining -= 1;
+  }
+  return floors;
+}
+
+/**
  * Consolida el portafolio agrupando compras por ticker/activo.
  */
 export function computePortfolioSummary(investments = [], marketQuotes = {}, marketSettings = {}) {
@@ -564,9 +586,10 @@ function computePortfolioSummaryUncached(investments, marketQuotes, marketSettin
     };
   }).sort((a, b) => b.currentValueMXN - a.currentValueMXN);
 
-  const holdingsWithWeight = holdings.map((h) => ({
+  const weights = percentagesSumming100(holdings.map((h) => h.currentValueMXN));
+  const holdingsWithWeight = holdings.map((h, i) => ({
     ...h,
-    weightPct: totalCurrentValueMXN > 0 ? Math.round((h.currentValueMXN / totalCurrentValueMXN) * 100) : 0,
+    weightPct: weights[i],
   }));
 
   const totalGainMXN = round2(totalCurrentValueMXN - totalInvestedMXN);
@@ -595,11 +618,12 @@ function computePortfolioSummaryUncached(investments, marketQuotes, marketSettin
     byTypeMap.set(h.assetType, item);
   }
 
-  const allocationByType = [...byTypeMap.values()]
-    .sort((a, b) => b.currentValueMXN - a.currentValueMXN)
-    .map((item) => ({
+  const sortedTypes = [...byTypeMap.values()].sort((a, b) => b.currentValueMXN - a.currentValueMXN);
+  const typePcts = percentagesSumming100(sortedTypes.map((t) => t.currentValueMXN));
+  const allocationByType = sortedTypes
+    .map((item, i) => ({
       ...item,
-      pct: totalCurrentValueMXN > 0 ? Math.round((item.currentValueMXN / totalCurrentValueMXN) * 100) : 0,
+      pct: typePcts[i],
       returnPct: item.investedMXN > 0 ? round2((item.gainMXN / item.investedMXN) * 100) : 0,
     }));
 
@@ -1681,6 +1705,7 @@ export function buildPortfolioChartSeries(
       isPositive: true,
       hasRealMarketHistory: false,
       hasSnapshots: false,
+      hasEstimatedPoints: false,
     };
   }
 
@@ -1750,6 +1775,7 @@ export function buildPortfolioChartSeries(
 
   let hasRealMarketHistory = false;
   let hasSnapshots = false;
+  let hasEstimatedPoints = false;
 
   const points = sampleDates.map((d) => {
     if (d === todayISO) {
@@ -1766,6 +1792,7 @@ export function buildPortfolioChartSeries(
     let valueMXN = 0;
     let investedMXN = 0;
     let usedMarketHistOnDay = false;
+    let usedEstimateOnDay = false; // algún precio de este día se interpoló (sin dato real)
 
     for (const lot of evaluatedLots) {
       const lotDate = lot.date || todayISO;
@@ -1814,6 +1841,7 @@ export function buildPortfolioChartSeries(
         if (d === yesterdayISO && prevClose !== null && prevClose > 0) {
           priceNative = prevClose;
         } else {
+          usedEstimateOnDay = true;
           const buyDt = parseLocalDate(lotDate);
           const spanTotal = Math.max(1, Math.round((todayDt - buyDt) / 86400000));
           const spanCurr = Math.max(0, Math.round((dDt - buyDt) / 86400000));
@@ -1834,8 +1862,10 @@ export function buildPortfolioChartSeries(
       const invCloseEnough = Math.abs((Number(snap.totalInvestedMXN) || 0) - investedMXN) < Math.max(5, investedMXN * 0.05);
       if (!usedMarketHistOnDay && invCloseEnough) {
         valueMXN = round2(Number(snap.totalValueMXN) || 0);
+        usedEstimateOnDay = false; // valor real guardado ese día
       }
     }
+    if (usedEstimateOnDay) hasEstimatedPoints = true;
 
     return {
       date: d,
@@ -1843,6 +1873,7 @@ export function buildPortfolioChartSeries(
       investedMXN: round2(investedMXN),
       gainMXN: round2(valueMXN - investedMXN),
       isToday: false,
+      isEstimated: usedEstimateOnDay,
     };
   });
 
@@ -1876,5 +1907,6 @@ export function buildPortfolioChartSeries(
     isPositive: periodDeltaMXN >= 0,
     hasRealMarketHistory,
     hasSnapshots,
+    hasEstimatedPoints,
   };
 }
