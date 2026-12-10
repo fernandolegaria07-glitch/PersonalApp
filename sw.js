@@ -1,4 +1,4 @@
-const CACHE_NAME = 'balancet-cache-v18';
+const CACHE_NAME = 'balancet-cache-v19';
 const ASSETS = [
   './',
   './index.html',
@@ -13,6 +13,7 @@ const ASSETS = [
   './js/investments.js',
   './js/sqlite-db.js',
   './js/storage.js',
+  './js/derived-cache.js',
   './icons/icon.svg',
   './icons/apple-touch-icon.png',
   './icons/icon-192.png',

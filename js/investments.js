@@ -12,6 +12,7 @@ import {
   addDaysISO,
   buildTAccounts,
 } from './accounting.js';
+import { memoDerived } from './derived-cache.js';
 
 export const PORTFOLIO_CHART_RANGES = [
   { key: '1S', label: '1S', fullLabel: 'Última semana', days: 7 },
@@ -475,6 +476,15 @@ export function evaluateLot(lot, marketQuotes = {}, marketSettings = {}) {
  * Consolida el portafolio agrupando compras por ticker/activo.
  */
 export function computePortfolioSummary(investments = [], marketQuotes = {}, marketSettings = {}) {
+  // Se reutiliza dentro de un mismo dibujado de pantalla (ver derived-cache.js)
+  return memoDerived(
+    'computePortfolioSummary',
+    [investments, marketQuotes, marketSettings, investments?.length, marketSettings?.usdMxn],
+    () => computePortfolioSummaryUncached(investments, marketQuotes, marketSettings)
+  );
+}
+
+function computePortfolioSummaryUncached(investments, marketQuotes, marketSettings) {
   const usdMxn = Number(marketSettings?.usdMxn) > 0 ? Number(marketSettings.usdMxn) : 20;
   const evaluatedLots = [...investments]
     .map((lot) => evaluateLot(lot, marketQuotes, marketSettings))
@@ -1549,6 +1559,27 @@ async function fetchAssetHistoricalSeries(ticker, assetType, currency, marketSet
   return null;
 }
 
+const HISTORY_CONCURRENCY = 4;
+
+/**
+ * Ejecuta `worker(item)` para cada elemento con un máximo de `limit` tareas simultáneas.
+ * Un error en un elemento no detiene a los demás.
+ */
+export async function runWithConcurrency(items, limit, worker) {
+  const queue = [...items];
+  const runners = Array.from({ length: Math.max(1, Math.min(limit, queue.length)) }, async () => {
+    while (queue.length > 0) {
+      const item = queue.shift();
+      try {
+        await worker(item);
+      } catch {
+        // Un activo que falla no bloquea al resto
+      }
+    }
+  });
+  await Promise.all(runners);
+}
+
 /**
  * Actualiza el caché de precios diarios históricos (máx. 1 vez cada 6 h por ticker).
  */
@@ -1567,8 +1598,7 @@ export async function refreshMarketHistory(investments = [], marketHistory = {},
 
   const hasSicProxy = Boolean(normalizeProxyBaseUrl(marketSettings?.sicProxyUrl));
 
-  let fetchedCount = 0;
-  for (const item of uniqueMap.values()) {
+  const toFetch = [...uniqueMap.values()].filter((item) => {
     const cached = updated[item.ticker];
     const shouldUpgradeToSic =
       hasSicProxy &&
@@ -1582,19 +1612,19 @@ export async function refreshMarketHistory(investments = [], marketHistory = {},
       now - cached.updatedAt < sixHours &&
       cached.closes &&
       Object.keys(cached.closes).length > 3;
-    if (hasFreshCache) continue;
+    return !hasFreshCache;
+  });
 
-    const series = await fetchAssetHistoricalSeries(
-      item.ticker,
-      item.assetType,
-      item.currency,
-      marketSettings
-    );
+  // Descarga en paralelo con un máximo de HISTORY_CONCURRENCY a la vez (antes era uno por uno:
+  // con 10 activos y respuestas lentas podía tardar más de un minuto).
+  let fetchedCount = 0;
+  await runWithConcurrency(toFetch, HISTORY_CONCURRENCY, async (item) => {
+    const series = await fetchAssetHistoricalSeries(item.ticker, item.assetType, item.currency, marketSettings);
     if (series) {
       updated[item.ticker] = series;
       fetchedCount += 1;
     }
-  }
+  });
 
   return { marketHistory: updated, fetchedCount };
 }

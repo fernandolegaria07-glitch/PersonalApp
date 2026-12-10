@@ -18,6 +18,7 @@ import {
   getTransactionTotalAmount,
   isGbmAssetAccount,
 } from './accounting.js';
+import { memoDerived } from './derived-cache.js';
 
 export const DEFAULT_PRESETS = [
   {
@@ -753,6 +754,17 @@ function getTxLiquidCashDelta(tx, accountMap) {
  * Construye el calendario mensual completo de flujo de dinero (entradas, salidas y saldo acumulado día por día).
  */
 export function computeMonthlyCashFlowCalendar(state, monthISO = getCurrentMonthISO(), options = {}) {
+  const o = options || {};
+  // Se reutiliza dentro de un mismo dibujado de pantalla (ver derived-cache.js)
+  return memoDerived(
+    'computeMonthlyCashFlowCalendar',
+    [state, monthISO, o.includeRecurring ?? true, o.includeAmortization ?? true, o.customStartBalance ?? null,
+      state?.transactions, state?.transactions?.length, state?.cashflowItems?.length],
+    () => computeMonthlyCashFlowCalendarUncached(state, monthISO, o)
+  );
+}
+
+function computeMonthlyCashFlowCalendarUncached(state, monthISO, options) {
   const {
     includeRecurring = true,
     includeAmortization = true,
