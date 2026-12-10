@@ -619,6 +619,99 @@ function renderUncached() {
 /* =========================================================
    VIEW 1: RESUMEN (DASHBOARD)
    ========================================================= */
+/**
+ * Encabezado del Resumen: patrimonio TOTAL (efectivo + inversiones a valor de hoy − deudas)
+ * y una barra que muestra de qué está hecho.
+ */
+function renderNetWorthHeroHTML(summary, portfolio, gbmCash) {
+  const cash = round2(summary.totalAssets);
+  const invest = round2(portfolio.totalCurrentValueMXN + gbmCash);
+  const debts = round2(summary.totalLiabilities);
+  const total = round2(cash + invest - debts);
+  const parts = [
+    { key: 'cash', label: 'Efectivo y bancos', value: cash, color: '#7dd3fc' },
+    { key: 'inv', label: 'Inversiones', value: invest, color: '#6ee7b7' },
+    { key: 'debt', label: 'Deudas', value: debts, color: '#fda4af', negative: true },
+  ];
+  const gross = parts.reduce((s, p) => s + Math.max(0, p.value), 0);
+
+  return `
+    <section class="card hero-card">
+      <div class="hero-label">Patrimonio total</div>
+      <div class="hero-amount num">${formatCurrency(total)}</div>
+      <div class="hero-sub">Lo que tienes (efectivo + inversiones a valor de hoy) menos lo que debes</div>
+      ${gross > 0 ? `
+        <div class="nw-bar" role="img" aria-label="Composición del patrimonio">
+          ${parts.filter((p) => p.value > 0).map((p) => `
+            <span class="nw-seg ${p.negative ? 'neg' : ''}" style="flex:${p.value}; background:${p.color};"></span>
+          `).join('')}
+        </div>
+      ` : ''}
+      <div class="nw-legend">
+        ${parts.map((p) => `
+          <div class="nw-legend-item">
+            <span class="nw-dot" style="background:${p.color};"></span>
+            <span class="nw-legend-label">${p.label}</span>
+            <strong class="num">${p.negative && p.value > 0 ? '−' : ''}${formatCurrency(Math.abs(p.value))}</strong>
+          </div>
+        `).join('')}
+      </div>
+    </section>
+  `;
+}
+
+/** Distribución del portafolio como dona + leyenda (valor, % y rendimiento por tipo de activo). */
+function renderAllocationDonutHTML(portfolio) {
+  const items = portfolio.allocationByType.filter((i) => i.currentValueMXN > 0);
+  const total = items.reduce((s, i) => s + i.currentValueMXN, 0);
+  const R = 42;
+  const C = 2 * Math.PI * R;
+  let offset = 0;
+  const GAP = items.length > 1 ? 1.5 : 0; // separación visual entre segmentos
+
+  const arcs = items.map((i) => {
+    const len = total > 0 ? (i.currentValueMXN / total) * C : 0;
+    const dash = Math.max(0, len - GAP);
+    const arc = `<circle cx="60" cy="60" r="${R}" fill="none" stroke="${i.meta.color}" stroke-width="15"
+      stroke-dasharray="${dash.toFixed(2)} ${(C - dash).toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}"
+      transform="rotate(-90 60 60)" />`;
+    offset += len;
+    return arc;
+  }).join('');
+
+  return `
+    <div class="alloc-donut-wrap">
+      <svg class="alloc-donut" viewBox="0 0 120 120" role="img" aria-label="Distribución del portafolio por tipo de activo">
+        <circle cx="60" cy="60" r="${R}" fill="none" stroke="var(--surface-2)" stroke-width="15" />
+        ${arcs}
+        <text x="60" y="56" text-anchor="middle" class="alloc-donut-label">Total</text>
+        <text x="60" y="71" text-anchor="middle" class="alloc-donut-value">${escapeHTML(formatCompactMXN(total))}</text>
+      </svg>
+      <div class="alloc-legend">
+        ${items.map((i) => `
+          <div class="alloc-legend-row">
+            <span class="nw-dot" style="background:${i.meta.color};"></span>
+            <span class="alloc-legend-name">${i.meta.icon} ${i.meta.plural}</span>
+            <span class="alloc-legend-pct num">${i.pct}%</span>
+            <span class="alloc-legend-val num">${formatCurrency(i.currentValueMXN)}
+              <small class="${i.returnPct >= 0 ? 'text-green' : 'text-red'}">${i.returnPct >= 0 ? '+' : ''}${i.returnPct}%</small>
+            </span>
+          </div>
+        `).join('')}
+      </div>
+    </div>
+  `;
+}
+
+/** $1.2 M · $85.4 k · $940 — para espacios pequeños como el centro de la dona. */
+function formatCompactMXN(value) {
+  const v = Number(value) || 0;
+  const abs = Math.abs(v);
+  if (abs >= 1e6) return `$${(v / 1e6).toFixed(abs >= 1e7 ? 0 : 1)} M`;
+  if (abs >= 1e3) return `$${(v / 1e3).toFixed(abs >= 1e5 ? 0 : 1)} k`;
+  return `$${Math.round(v)}`;
+}
+
 function renderResumen() {
   const currentMonth = getCurrentMonthISO();
   const summary = computeDashboardSummary(appState.transactions, appState.accounts, currentMonth);
@@ -672,20 +765,7 @@ function renderResumen() {
       </div>
     ` : ''}
 
-    <section class="card hero-card">
-      <div class="hero-label">Patrimonio Neto (sin GBM+)</div>
-      <div class="hero-amount num">${formatCurrency(summary.netWorth)}</div>
-      <div class="hero-grid">
-        <div class="hero-mini">
-          <span>Disponible (Activos)</span>
-          <strong class="num">${formatCurrency(summary.totalAssets)}</strong>
-        </div>
-        <div class="hero-mini">
-          <span>Deudas (Pasivos)</span>
-          <strong class="num">${formatCurrency(summary.totalLiabilities)}</strong>
-        </div>
-      </div>
-    </section>
+    ${renderNetWorthHeroHTML(summary, portfolio, gbmCashSummary)}
 
     <section class="quick-actions">
       <button class="quick-btn" data-quick="gasto" type="button">
@@ -1031,9 +1111,27 @@ function renderCuentasT(targetEl = els.main) {
   });
 }
 
+/**
+ * Etiquetas de una Cuenta T. En modo simple se usa lenguaje cotidiano según el tipo de cuenta
+ * (lo que significa "Debe" cambia: en un activo es dinero que entra, en una deuda es lo que pagaste).
+ */
+const SIMPLE_T_LABELS = {
+  activo: { debe: 'Entró', haber: 'Salió', md: 'Total entró', ma: 'Total salió', sd: 'Te queda', sa: 'Sobregiro' },
+  pasivo: { debe: 'Pagaste', haber: 'Se cargó a la deuda', md: 'Total pagado', ma: 'Total cargado', sd: 'A tu favor', sa: 'Debes' },
+  capital: { debe: 'Disminuyó', haber: 'Aportaste', md: 'Total disminuido', ma: 'Total aportado', sd: 'Capital negativo', sa: 'Tu capital' },
+  ingresos: { debe: 'Ajustes', haber: 'Recibiste', md: 'Total ajustes', ma: 'Total recibido', sd: 'Ajuste neto', sa: 'Ingreso neto' },
+  gastos: { debe: 'Gastaste', haber: 'Devoluciones', md: 'Total gastado', ma: 'Total devuelto', sd: 'Gasto neto', sa: 'A tu favor' },
+};
+const ACCOUNTING_T_LABELS = { debe: 'Debe (Cargos)', haber: 'Haber (Abonos)', md: 'MD', ma: 'MA', sd: 'SD', sa: 'SA' };
+
+function getTLabels(accountType) {
+  return appState.simpleMode ? (SIMPLE_T_LABELS[accountType] || SIMPLE_T_LABELS.activo) : ACCOUNTING_T_LABELS;
+}
+
 function renderSingleTAccountHTML(item) {
   const { account, typeMeta, debits, credits, totalDebit, totalCredit, saldoDeudor, saldoAcreedor, isSettled, pendingItems } = item;
   const natureLabel = typeMeta.nature === 'deudora' ? 'Deudora' : 'Acreedora';
+  const L = getTLabels(account.type);
 
   return `
     <article class="t-card">
@@ -1050,15 +1148,15 @@ function renderSingleTAccountHTML(item) {
       </div>
 
       <div style="display:flex; justify-content:space-between; align-items:center; padding:5px 2px 2px; font-size:11px;">
-        <span class="type-badge" style="color:${typeMeta.color}; background:${typeMeta.badgeBg};">${typeMeta.label} · ${natureLabel}</span>
+        <span class="type-badge" style="color:${typeMeta.color}; background:${typeMeta.badgeBg};">${typeMeta.label}${appState.simpleMode ? '' : ` · ${natureLabel}`}</span>
         ${account.type === 'pasivo' && saldoAcreedor > 0 ? `
-          <button class="link-btn" data-notify-sa="${account.id}" type="button" style="font-size:11.5px; padding:1px 4px;">🔔 Notificar SA</button>
+          <button class="link-btn" data-notify-sa="${account.id}" type="button" style="font-size:11.5px; padding:1px 4px;">🔔 ${appState.simpleMode ? 'Recordarme pagar' : 'Notificar SA'}</button>
         ` : ''}
       </div>
 
       <div class="t-columns-head">
-        <div class="t-col-label">Debe (Cargos)</div>
-        <div class="t-col-label">Haber (Abonos)</div>
+        <div class="t-col-label">${L.debe}</div>
+        <div class="t-col-label">${L.haber}</div>
       </div>
 
       <div class="t-body">
@@ -1082,11 +1180,11 @@ function renderSingleTAccountHTML(item) {
 
       <div class="t-totals num">
         <div class="t-total-cell">
-          <span class="t-total-tag">MD</span>
+          <span class="t-total-tag">${L.md}</span>
           <span>${formatCurrency(totalDebit)}</span>
         </div>
         <div class="t-total-cell">
-          <span class="t-total-tag">MA</span>
+          <span class="t-total-tag">${L.ma}</span>
           <span>${formatCurrency(totalCredit)}</span>
         </div>
       </div>
@@ -1096,10 +1194,14 @@ function renderSingleTAccountHTML(item) {
       ` : (saldoDeudor > 0 || saldoAcreedor > 0) ? `
         <div class="t-saldo num">
           <div class="t-saldo-cell">
-            ${saldoDeudor > 0 ? `<span class="t-total-tag text-accent">SD</span><span class="text-accent">${formatCurrency(saldoDeudor)}</span>` : '<span></span>'}
+            ${saldoDeudor > 0 ? `<span class="t-total-tag text-accent">${L.sd}</span><span class="text-accent">${formatCurrency(saldoDeudor)}</span>` : '<span></span>'}
           </div>
           <div class="t-saldo-cell">
-            ${saldoAcreedor > 0 ? `<span class="t-total-tag text-green">SA</span><span class="text-green">${formatCurrency(saldoAcreedor)}</span>` : '<span></span>'}
+            ${saldoAcreedor > 0 ? (() => {
+              // En modo simple, lo que debes se ve en rojo (el verde contable del SA confunde: "Debes" no es algo bueno)
+              const saClass = appState.simpleMode && account.type === 'pasivo' ? 'text-red' : 'text-green';
+              return `<span class="t-total-tag ${saClass}">${L.sa}</span><span class="${saClass}">${formatCurrency(saldoAcreedor)}</span>`;
+            })() : '<span></span>'}
           </div>
         </div>
       ` : ''}
@@ -1132,6 +1234,12 @@ function renderBalanzaHTML(tAccounts, totals) {
   }
 
   return `
+    ${appState.simpleMode ? `
+      <p class="simple-explainer">
+        La balanza revisa que tus cuentas cuadren: cada peso que registras sale de un lado y entra a otro.
+        <strong>${totals.isBalanced ? '✔ Todo cuadra.' : '⚠️ Hay una diferencia: revisa tus últimos movimientos.'}</strong>
+      </p>
+    ` : ''}
     <div class="table-wrap">
       <table class="balanza-table num">
         <thead>
@@ -1895,6 +2003,15 @@ function buildPortfolioChartSVG(chart) {
     .map((c, idx) => `${idx === 0 ? 'M' : 'L'}${c.x},${c.y}`)
     .join(' ');
 
+  // Tramos con precio real (línea sólida) vs. estimados (punteada): un tramo es estimado si su punto final lo es
+  let realPath = '';
+  let estPath = '';
+  for (let i = 1; i < coords.length; i += 1) {
+    const seg = `M${coords[i - 1].x},${coords[i - 1].y} L${coords[i].x},${coords[i].y} `;
+    if (coords[i].point.isEstimated) estPath += seg;
+    else realPath += seg;
+  }
+
   const first = coords[0];
   const last = coords[coords.length - 1];
   const bottomY = H - padBottom;
@@ -1913,7 +2030,8 @@ function buildPortfolioChartSVG(chart) {
           stroke="rgba(255,255,255,0.28)" stroke-width="1" stroke-dasharray="3 4" />
       ` : ''}
       <path d="${areaPath}" fill="url(#inv-area-grad)" />
-      <path d="${linePath}" fill="none" stroke="${lineColor}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
+      ${realPath ? `<path d="${realPath}" fill="none" stroke="${lineColor}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />` : ''}
+      ${estPath ? `<path d="${estPath}" fill="none" stroke="${lineColor}" stroke-width="2.2" stroke-linecap="round" stroke-dasharray="4 5" opacity="0.75" />` : ''}
       <circle cx="${last.x}" cy="${last.y}" r="6.5" fill="${lineColor}" opacity="0.26" id="inv-chart-live-ring" />
       <circle cx="${last.x}" cy="${last.y}" r="3.4" fill="#ffffff" stroke="${lineColor}" stroke-width="2" id="inv-chart-live-dot" />
       <line id="inv-chart-crosshair" x1="${last.x}" y1="${padTop - 8}" x2="${last.x}" y2="${bottomY}"
@@ -2158,8 +2276,16 @@ function renderInvPortfolioHTML(portfolio, hasEquityApi) {
           </div>
           <div class="inv-chart-hint">
             <span>👆 Desliza el dedo sobre la gráfica</span>
-            <span>${chart.hasRealMarketHistory ? '📡 Histórico real' : (chart.hasSnapshots ? '🗄️ Historial guardado' : '📈 Evolución en vivo')}</span>
+            <span>${chart.hasRealMarketHistory
+              ? (chart.hasEstimatedPoints ? '📡 Histórico parcial' : '📡 Histórico real')
+              : (chart.hasSnapshots ? '🗄️ Historial guardado' : '📈 Evolución en vivo')}</span>
           </div>
+          ${chart.hasEstimatedPoints ? `
+            <div class="inv-chart-estimate-note">
+              <svg width="22" height="6" aria-hidden="true"><line x1="1" y1="3" x2="21" y2="3" stroke="currentColor" stroke-width="2" stroke-dasharray="3 3" stroke-linecap="round" /></svg>
+              <span>Línea punteada = incluye precios estimados (algún activo no tiene precio de mercado ese día)</span>
+            </div>
+          ` : ''}
         </div>
       ` : ''}
       <div class="hero-grid">
@@ -2234,24 +2360,7 @@ function renderInvPortfolioHTML(portfolio, hasEquityApi) {
             <h2 class="section-title">Distribución del portafolio</h2>
             <span class="breakdown-meta">${portfolio.holdings.length} ${portfolio.holdings.length === 1 ? 'activo' : 'activos'}</span>
           </div>
-          <div class="breakdown-list">
-            ${portfolio.allocationByType.map((item) => `
-              <div class="breakdown-item">
-                <div class="breakdown-head">
-                  <div class="breakdown-name">
-                    <span>${item.meta.icon}</span>
-                    <span>${item.meta.plural}</span>
-                  </div>
-                  <div class="num" style="font-weight:750;">
-                    ${formatCurrency(item.currentValueMXN)} <span class="breakdown-meta">(${item.pct}%)</span>
-                  </div>
-                </div>
-                <div class="breakdown-track">
-                  <div class="breakdown-fill" style="width:${Math.max(4, item.pct)}%; background:${item.meta.color};"></div>
-                </div>
-              </div>
-            `).join('')}
-          </div>
+          ${renderAllocationDonutHTML(portfolio)}
         </section>
       ` : ''}
 
@@ -4870,6 +4979,11 @@ function renderSettingsContent() {
         <button class="seg-btn ${appState.theme === 'light' ? 'active' : ''}" data-set-theme="light" type="button">Claro</button>
         <button class="seg-btn ${appState.theme === 'dark' ? 'active' : ''}" data-set-theme="dark" type="button">Oscuro</button>
       </div>
+      <div class="settings-group-title" style="margin-top:12px;">Lenguaje de Cuentas T</div>
+      <div class="segmented">
+        <button class="seg-btn ${appState.simpleMode ? 'active' : ''}" data-set-simple="1" type="button">Simple (Entró / Salió)</button>
+        <button class="seg-btn ${!appState.simpleMode ? 'active' : ''}" data-set-simple="0" type="button">Contable (Debe / Haber)</button>
+      </div>
     </div>
 
     <div class="settings-group">
@@ -4972,6 +5086,15 @@ function renderSettingsContent() {
   `;
 
   document.getElementById('close-modal').addEventListener('click', closeModal);
+
+  els.modalSheet.querySelectorAll('[data-set-simple]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      appState.simpleMode = btn.dataset.setSimple === '1';
+      saveState(appState);
+      renderSettingsContent();
+      render();
+    });
+  });
 
   els.modalSheet.querySelectorAll('[data-set-theme]').forEach((btn) => {
     btn.addEventListener('click', () => {
