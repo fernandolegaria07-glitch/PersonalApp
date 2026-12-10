@@ -21,6 +21,7 @@ import {
 import {
   initStorage,
   saveState,
+  flushPendingSave,
   getInitialState,
   getStorageInfo,
   exportBackupJSON,
@@ -28,6 +29,7 @@ import {
   parseBackupJSON,
   parseBackupSQLite,
 } from './storage.js';
+import { withDerivedCache } from './derived-cache.js';
 import {
   ASSET_TYPES,
   POPULAR_ASSETS,
@@ -181,9 +183,10 @@ async function init() {
 function registerServiceWorker() {
   if ('serviceWorker' in navigator) {
     let refreshing = false;
-    navigator.serviceWorker.addEventListener('controllerchange', () => {
+    navigator.serviceWorker.addEventListener('controllerchange', async () => {
       if (refreshing) return;
       refreshing = true;
+      await flushPendingSave().catch(() => {});
       window.location.reload();
     });
 
@@ -347,18 +350,13 @@ async function maybeAutoRefreshMarketAndAlerts(silent = true) {
   }
   ui.invLastAutoRefresh = Date.now();
   try {
-    const result = await refreshAllMarketData(
-      appState.investments,
-      appState.marketQuotes,
-      appState.marketSettings
-    );
+    // Cotizaciones e históricos no dependen entre sí: se descargan al mismo tiempo
+    const [result, histRes] = await Promise.all([
+      refreshAllMarketData(appState.investments, appState.marketQuotes, appState.marketSettings),
+      refreshMarketHistory(appState.investments, appState.marketHistory, appState.marketSettings),
+    ]);
     appState.marketQuotes = result.marketQuotes;
     appState.marketSettings = result.marketSettings;
-    const histRes = await refreshMarketHistory(
-      appState.investments,
-      appState.marketHistory,
-      appState.marketSettings
-    );
     appState.marketHistory = histRes.marketHistory;
     recordPortfolioSnapshot(appState);
     saveState(appState);
@@ -370,6 +368,15 @@ async function maybeAutoRefreshMarketAndAlerts(silent = true) {
 }
 
 function bindGlobalEvents() {
+  // Guardar de inmediato cualquier cambio pendiente cuando la app pasa a segundo plano o se cierra
+  // (en iPhone, cambiar de app dispara "visibilitychange"; cerrar la PWA dispara "pagehide").
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flushPendingSave();
+  });
+  window.addEventListener('pagehide', () => {
+    flushPendingSave();
+  });
+
   els.tabItems.forEach((btn) => {
     btn.addEventListener('click', () => navigateToTab(btn.dataset.tab));
   });
@@ -529,7 +536,13 @@ function getViewsContext() {
 /* =========================================================
    MAIN RENDER ROUTER
    ========================================================= */
+// Cada dibujado usa un caché temporal: el portafolio, Cuentas T y la proyección se calculan una sola vez
+// aunque varias partes de la pantalla los pidan (ver derived-cache.js).
 function render() {
+  return withDerivedCache(renderUncached);
+}
+
+function renderUncached() {
   els.tabItems.forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.tab === ui.tab);
   });
@@ -1751,18 +1764,13 @@ async function handleRefreshMarketQuotes() {
   renderInversiones();
 
   try {
-    const result = await refreshAllMarketData(
-      appState.investments,
-      appState.marketQuotes,
-      appState.marketSettings
-    );
+    // Cotizaciones e históricos no dependen entre sí: se descargan al mismo tiempo
+    const [result, histRes] = await Promise.all([
+      refreshAllMarketData(appState.investments, appState.marketQuotes, appState.marketSettings),
+      refreshMarketHistory(appState.investments, appState.marketHistory, appState.marketSettings),
+    ]);
     appState.marketQuotes = result.marketQuotes;
     appState.marketSettings = result.marketSettings;
-    const histRes = await refreshMarketHistory(
-      appState.investments,
-      appState.marketHistory,
-      appState.marketSettings
-    );
     appState.marketHistory = histRes.marketHistory;
     recordPortfolioSnapshot(appState);
     saveState(appState);
@@ -1795,6 +1803,10 @@ async function handleRefreshMarketQuotes() {
 }
 
 function renderInversiones() {
+  return withDerivedCache(renderInversionesUncached);
+}
+
+function renderInversionesUncached() {
   const portfolio = computePortfolioSummary(appState.investments, appState.marketQuotes, appState.marketSettings);
   const hasSicProxy = Boolean(String(appState.marketSettings?.sicProxyUrl || '').trim());
   const hasEquityApi = Boolean(
@@ -2917,7 +2929,9 @@ function openInvestmentModal(existingLot = null, prefill = null) {
   let assetType = src.assetType || 'accion';
   const activosPago = appState.accounts.filter((a) => a.type === 'activo' && a.id !== 'acc_inversiones');
 
-  const renderForm = (vals = null) => {
+  // El caché evita recalcular Cuentas T completas por cada cuenta de la lista "Cuenta origen"
+  const renderForm = (vals = null) => withDerivedCache(() => renderFormUncached(vals));
+  const renderFormUncached = (vals = null) => {
     const isFixed = assetType === 'renta_fija';
     const tickerVal = vals?.ticker ?? src.ticker ?? '';
     const nameVal = vals?.name ?? src.name ?? '';
@@ -3286,7 +3300,8 @@ function openGbmCashModal(initialMode = 'fondear') {
   let mode = initialMode; // 'fondear' | 'inicial' | 'retirar'
   const otherActivos = appState.accounts.filter((a) => a.type === 'activo' && a.id !== 'acc_gbm_cash' && a.id !== 'acc_inversiones');
 
-  const draw = () => {
+  const draw = () => withDerivedCache(drawUncached);
+  const drawUncached = () => {
     const gbmBal = getGbmAvailableBalance(appState.transactions, appState.accounts);
     const defaultBankId = otherActivos.find((a) => a.id === 'acc_banco')?.id || otherActivos[0]?.id || '';
 
@@ -4833,6 +4848,7 @@ function formatBytesHuman(bytes) {
 }
 
 function renderSettingsContent() {
+  flushPendingSave(); // la escritura en la base es inmediata; así el diagnóstico muestra datos al día
   const storageInfo = getStorageInfo();
   const isSqlite = storageInfo.engine === 'sqlite';
   const dbSizeLabel = formatBytesHuman(storageInfo.sizeBytes);
@@ -4999,6 +5015,7 @@ function renderSettingsContent() {
   });
 
   document.getElementById('btn-check-update')?.addEventListener('click', async () => {
+    await flushPendingSave().catch(() => {});
     try {
       if ('serviceWorker' in navigator) {
         const reg = await navigator.serviceWorker.getRegistration();

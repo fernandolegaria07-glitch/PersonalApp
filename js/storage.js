@@ -113,26 +113,62 @@ export async function initStorage() {
   }
 }
 
-export function saveState(state) {
+/*
+ * Guardado agrupado: cada guardado reescribe TODA la base (todas las tablas + exportar el archivo
+ * SQLite a IndexedDB). Los guardados pedidos en el mismo momento (p. ej. snapshot + asiento + alerta
+ * dentro de un mismo toque) se agrupan en una sola escritura, que corre justo después de actualizar
+ * la pantalla (así la interfaz responde primero).
+ *
+ * La espera es 0 ms a propósito: probado en navegador, una espera mayor (400 ms) perdía el último
+ * cambio si la app se recargaba o cerraba en ese lapso, porque IndexedDB cancela escrituras que
+ * empiezan durante el cierre de la página. `flushPendingSave()` sigue llamándose al ocultar/cerrar
+ * la app y antes de recargar, como red de seguridad.
+ */
+const SAVE_DEBOUNCE_MS = 0;
+let pendingSaveState = null;
+let pendingSaveTimer = null;
+
+function writeStateNow(state) {
   if (storageEngine === 'sqlite' && isSQLiteReady()) {
     try {
-      persistStateToSQLite(state).catch((err) => {
+      return persistStateToSQLite(state).catch((err) => {
         console.error('Error guardando SQLite en IndexedDB:', err);
       });
-      return true;
     } catch (err) {
       console.error('Error serializando estado en SQLite:', err);
-      return false;
+      return Promise.resolve(false);
     }
   }
 
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    return true;
   } catch (err) {
     console.error('Error guardando estado local:', err);
-    return false;
   }
+  return Promise.resolve(true);
+}
+
+export function saveState(state) {
+  pendingSaveState = state;
+  clearTimeout(pendingSaveTimer);
+  pendingSaveTimer = setTimeout(() => {
+    flushPendingSave();
+  }, SAVE_DEBOUNCE_MS);
+  return true;
+}
+
+/** Escribe de inmediato cualquier guardado pendiente. Devuelve una promesa que termina al quedar en disco. */
+export function flushPendingSave() {
+  clearTimeout(pendingSaveTimer);
+  pendingSaveTimer = null;
+  if (!pendingSaveState) return Promise.resolve(false);
+  const state = pendingSaveState;
+  pendingSaveState = null;
+  return writeStateNow(state);
+}
+
+export function hasPendingSave() {
+  return pendingSaveState !== null;
 }
 
 export function getStorageInfo() {

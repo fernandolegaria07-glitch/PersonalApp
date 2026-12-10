@@ -9,6 +9,7 @@
  *  - ingresos (4xx): Acreedora (- Debe / + Haber)
  *  - gastos (5xx):   Deudora   (+ Debe / - Haber)
  */
+import { memoDerived } from './derived-cache.js';
 
 export const ACCOUNT_TYPES = {
   activo: { label: 'Activo', prefix: '1', nature: 'deudora', color: '#0a84ff', badgeBg: 'rgba(10, 132, 255, 0.14)' },
@@ -239,6 +240,15 @@ export function resolveDoubleEntry({ kind, primaryAccountId, secondaryAccountId,
  * y partidas pendientes por liquidar en cuentas de Pasivo (CU-19).
  */
 export function buildTAccounts(transactions, accounts, monthFilter = 'all') {
+  // Se reutiliza dentro de un mismo dibujado de pantalla (ver derived-cache.js)
+  return memoDerived(
+    'buildTAccounts',
+    [transactions, accounts, monthFilter, transactions?.length, accounts?.length],
+    () => buildTAccountsUncached(transactions, accounts, monthFilter)
+  );
+}
+
+function buildTAccountsUncached(transactions, accounts, monthFilter) {
   const accountMap = new Map(accounts.map((a) => [a.id, a]));
 
   const sorted = [...transactions]
