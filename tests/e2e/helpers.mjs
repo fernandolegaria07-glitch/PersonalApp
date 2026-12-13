@@ -16,6 +16,8 @@ export async function preparePage(page, errors) {
     // Los intentos de bajar precios/tipo de cambio fallan a propósito (sin internet)
     if (from && !from.startsWith(LOCAL)) return;
     if (/Failed to load resource/.test(m.text()) && !from.startsWith(LOCAL)) return;
+    // Fallas provocadas a propósito por una prueba (disco lleno, base que no abre)
+    if (/Prueba: /.test(m.text())) return;
     errors.push(`console: ${m.text()}`);
   });
   await page.route((url) => !url.href.startsWith(LOCAL), (route) => route.abort());

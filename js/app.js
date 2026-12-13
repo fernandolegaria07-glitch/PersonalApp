@@ -29,6 +29,8 @@ import {
   parseBackupJSON,
   parseBackupSQLite,
   EncryptedBackupError,
+  onSaveStatus,
+  clearStrandedLocalChanges,
 } from './storage.js';
 import { initLockScreen, lockNow } from './lock-screen.js';
 import {
@@ -45,6 +47,7 @@ import {
   getGbmAvailableBalance,
   refreshAllMarketData,
   getAutoRefreshIntervalMs,
+  applyMarketRefresh,
   refreshMarketHistory,
   recordPortfolioSnapshot,
   fetchUsdMxnRate,
@@ -236,6 +239,17 @@ async function init() {
   const boot = await initStorage();
   Object.assign(appState, boot.state);
 
+  // Avisos de almacenamiento: nunca perder datos en silencio
+  onSaveStatus((ok) => {
+    if (ok) hideStorageBanner('save');
+    else showStorageBanner('save');
+  });
+  if (boot.engine === 'localstorage' && boot.databaseUnavailable) {
+    showStorageBanner('boot');
+  } else if (boot.strandedLocal) {
+    showStorageBanner('stranded', boot.strandedLocal);
+  }
+
   applyTheme();
 
   // Paso 8: PIN de bloqueo. La pantalla de bloqueo tapa la app hasta escribir el PIN correcto.
@@ -309,6 +323,74 @@ function persistAndRender(toastMessage = null) {
   saveState(appState);
   render();
   if (toastMessage) showToast(toastMessage);
+}
+
+/* ---------- Aviso fijo de almacenamiento ---------- */
+let storageBannerKind = null;
+
+function hideStorageBanner(kind) {
+  if (kind && storageBannerKind !== kind) return;
+  document.getElementById('storage-banner')?.remove();
+  storageBannerKind = null;
+}
+
+/**
+ * kind: 'save' (un guardado falló), 'boot' (la base de datos no abrió),
+ * 'stranded' (cambios capturados cuando la base no abrió; `extra` = esos datos).
+ */
+function showStorageBanner(kind, extra = null) {
+  // El aviso de que no se abrió la base es el más importante: no lo tapa otro
+  if (storageBannerKind === 'boot' && kind !== 'boot') return;
+  document.getElementById('storage-banner')?.remove();
+  storageBannerKind = kind;
+
+  const texts = {
+    save: '⚠️ No se pudieron guardar tus últimos cambios en este teléfono. Descarga un respaldo ahora para no perderlos.',
+    boot: '⚠️ No se pudo abrir tu base de datos. Tus datos siguen guardados en este teléfono, pero no se muestran y lo que captures ahora podría no aparecer después. Cierra la app por completo y vuelve a abrirla.',
+    stranded: '⚠️ Encontramos cambios que capturaste una vez que tu base de datos no abrió. Descárgalos como respaldo para revisarlos o restaurarlos desde Ajustes.',
+  };
+  const banner = document.createElement('div');
+  banner.id = 'storage-banner';
+  banner.className = 'storage-banner';
+  banner.setAttribute('role', 'alert');
+  const p = document.createElement('p');
+  p.textContent = texts[kind] || texts.save;
+  const actions = document.createElement('div');
+  actions.className = 'storage-banner-actions';
+  const addBtn = (label, onClick, secondary = false) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = label;
+    if (secondary) b.className = 'storage-banner-secondary';
+    b.addEventListener('click', onClick);
+    actions.appendChild(b);
+  };
+
+  if (kind === 'boot') {
+    addBtn('Reintentar', () => window.location.reload());
+  } else if (kind === 'stranded') {
+    addBtn('Descargar respaldo', async () => {
+      const saved = await exportBackupJSON(extra).catch(() => false);
+      if (saved) {
+        clearStrandedLocalChanges();
+        hideStorageBanner('stranded');
+        showToast('Respaldo descargado');
+      }
+    });
+    addBtn('Descartar', () => {
+      if (!confirm('¿Descartar esos cambios? No se podrán recuperar.')) return;
+      clearStrandedLocalChanges();
+      hideStorageBanner('stranded');
+    }, true);
+  } else {
+    addBtn('Descargar respaldo', async () => {
+      const saved = await exportBackupJSON(appState).catch(() => false);
+      if (saved) showToast('Respaldo descargado');
+    });
+    addBtn('Reintentar guardar', () => saveState(appState), true);
+  }
+  banner.append(p, actions);
+  document.body.appendChild(banner);
 }
 
 function showToast(msg) {
@@ -456,15 +538,17 @@ async function maybeAutoRefreshMarketAndAlerts(silent = true) {
     return false;
   }
   ui.invLastAutoRefresh = Date.now();
+  ui.invRefreshing = true;
   try {
+    const before = { quotes: appState.marketQuotes, history: appState.marketHistory };
     // Cotizaciones e históricos no dependen entre sí: se descargan al mismo tiempo
     const [result, histRes] = await Promise.all([
       refreshAllMarketData(appState.investments, appState.marketQuotes, appState.marketSettings),
       refreshMarketHistory(appState.investments, appState.marketHistory, appState.marketSettings),
     ]);
-    appState.marketQuotes = result.marketQuotes;
-    appState.marketSettings = result.marketSettings;
-    appState.marketHistory = histRes.marketHistory;
+    // Solo lo descargado: no pisar claves de API ni cambios hechos mientras se descargaba
+    applyMarketRefresh(appState, before, result, histRes);
+    ui.invRefreshing = false;
     recordPortfolioSnapshot(appState);
     saveState(appState);
     checkAndNotifyPriceAlerts(true);
@@ -474,6 +558,8 @@ async function maybeAutoRefreshMarketAndAlerts(silent = true) {
     }
   } catch {
     // Silencioso si está offline
+  } finally {
+    ui.invRefreshing = false;
   }
   return false;
 }
@@ -2409,6 +2495,15 @@ function openTransactionModal(existingTx = null, defaultKind = 'gasto', prefill 
       const date = document.getElementById('tx-date').value || getTodayISO();
       const notes = document.getElementById('tx-notes').value.trim();
       let payload;
+      // Datos que el formulario no muestra pero otros módulos usan para reconocer el asiento
+      // (rendimiento del mes, retención de ISR, regla recurrente, meta...). Se conservan al editar.
+      const FORM_KEYS = new Set([
+        'id', 'kind', 'date', 'amount', 'concept', 'primaryAccountId', 'secondaryAccountId',
+        'debitAccountId', 'creditAccountId', 'lines', 'reviewStatus', 'notes', 'createdAt',
+      ]);
+      const keptExtras = existingTx
+        ? Object.fromEntries(Object.entries(existingTx).filter(([k]) => !FORM_KEYS.has(k)))
+        : {};
 
       if (!isMulti) {
         const amount = round2(Number(document.getElementById('tx-amount').value) || 0);
@@ -2426,6 +2521,7 @@ function openTransactionModal(existingTx = null, defaultKind = 'gasto', prefill 
           accounts: appState.accounts,
         });
         payload = {
+          ...keptExtras,
           id: existingTx?.id || `tx_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
           kind: selectedKind,
           date,
@@ -2454,6 +2550,7 @@ function openTransactionModal(existingTx = null, defaultKind = 'gasto', prefill 
           return;
         }
         payload = {
+          ...keptExtras,
           id: existingTx?.id || `tx_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
           kind: 'poliza',
           date,
@@ -2516,6 +2613,18 @@ function openTransactionModal(existingTx = null, defaultKind = 'gasto', prefill 
     });
 
     document.getElementById('tx-delete')?.addEventListener('click', () => {
+      // Asientos de compras y ventas de Inversiones: borrarlos aquí descuadra el portafolio
+      // (y al borrar después la compra se creaba dinero de la nada).
+      const linkedLot = (appState.investments || []).find((l) => l.ledgerTxId === existingTx.id);
+      if (linkedLot) {
+        alert(`Este asiento es la compra de ${linkedLot.ticker}. Para quitarlo, elimina la compra desde Inversiones: así se ajustan juntos tu portafolio y tus Cuentas T.`);
+        return;
+      }
+      const linkedSale = (appState.investmentSales || []).find((s) => s.txId === existingTx.id);
+      if (linkedSale) {
+        alert(`Este asiento es la venta de ${linkedSale.ticker} y no se puede borrar aquí: tu portafolio y tus Cuentas T quedarían descuadrados.`);
+        return;
+      }
       if (!confirm('¿Eliminar este asiento? Se quitará también de tus Cuentas T.')) return;
       appState.transactions = appState.transactions.filter((t) => t.id !== existingTx.id);
       closeModal();

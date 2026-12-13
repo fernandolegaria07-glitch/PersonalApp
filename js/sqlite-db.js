@@ -74,23 +74,45 @@ async function writeBytesToIdb(bytes) {
       },
       IDB_KEY
     );
-    tx.oncomplete = () => {
-      db.close();
-      resolve(true);
+    let settled = false;
+    const finish = (err) => {
+      if (settled) return;
+      settled = true;
+      try {
+        db.close();
+      } catch {
+        // Ya cerrada
+      }
+      if (err) reject(err);
+      else resolve(true);
     };
-    tx.onerror = () => {
-      db.close();
-      reject(tx.error || new Error('Error escribiendo en IndexedDB.'));
-    };
+    tx.oncomplete = () => finish(null);
+    tx.onerror = () => finish(tx.error || new Error('Error escribiendo en IndexedDB.'));
+    // Sin esto, una escritura cancelada (disco lleno, cierre de la página) nunca terminaba
+    // y la cola de guardados se quedaba esperando: ningún cambio posterior llegaba al disco.
+    tx.onabort = () => finish(tx.error || new Error('Se canceló la escritura en IndexedDB.'));
   });
+}
+
+// Si una escritura no responde, la cola sigue con la siguiente después de este tiempo.
+// No cuenta como error: si la escritura de verdad falla, su propio error lo avisa.
+const IDB_QUEUE_RELEASE_MS = 15000;
+
+/** ¿Hay una base guardada en este teléfono? (no necesita SQLite, solo IndexedDB) */
+export async function hasStoredDatabaseBytes() {
+  const bytes = await readBytesFromIdb();
+  return Boolean(bytes && bytes.byteLength > 0);
 }
 
 function enqueueIdbWrite(bytes) {
   lastSavedByteLength = bytes.byteLength;
-  idbWriteQueue = idbWriteQueue
-    .catch(() => {})
-    .then(() => writeBytesToIdb(bytes));
-  return idbWriteQueue;
+  const write = idbWriteQueue.then(() => writeBytesToIdb(bytes));
+  // La cola nunca queda rechazada (el error lo recibe quien llamó, vía `write`)
+  idbWriteQueue = Promise.race([
+    write,
+    new Promise((resolve) => setTimeout(resolve, IDB_QUEUE_RELEASE_MS)),
+  ]).catch(() => {});
+  return write;
 }
 
 /* =========================================================
@@ -106,6 +128,10 @@ export async function getSqlModule(customInitFn = null) {
 
   sqlModulePromise = initFn({
     locateFile: (file) => `./vendor/${file}`,
+  });
+  // Si falla (p. ej. sin memoria en iPhone), permitir un nuevo intento en vez de recordar el error
+  sqlModulePromise.catch(() => {
+    sqlModulePromise = null;
   });
   return sqlModulePromise;
 }
@@ -861,7 +887,9 @@ export function readStateFromDatabase(db) {
       notes: r.notes ?? '',
       createdAt: r.created_at ?? undefined,
     };
-    if (lines.length > 2 || (!r.debit_account_id && !r.credit_account_id && lines.length >= 2)) {
+    // Siempre que el asiento tenga sus líneas guardadas se restauran: Inversiones las usa para
+    // encontrar y corregir el asiento original al editar o borrar una compra.
+    if (lines.length >= 2) {
       tx.lines = lines;
     }
     return tx;

@@ -24,11 +24,104 @@ import {
   exportBackupSQLiteBytes,
   parseSQLiteBackupBytes,
   getSQLiteDiagnostics,
+  hasStoredDatabaseBytes,
 } from './sqlite-db.js';
 
 const STORAGE_KEY = 'balancet_pwa_state_v1';
 export const DEFAULT_SIC_PROXY_URL = 'https://balance-sic.fernando-fapp.workers.dev';
 let storageEngine = 'localstorage'; // 'sqlite' | 'localstorage'
+
+/* ---------- Avisos de guardado: la app muestra un aviso fijo si un guardado falla ---------- */
+let saveStatusListener = null;
+let lastSaveOk = true;
+
+/** cb(ok, error): se llama cuando un guardado falla y cuando vuelve a funcionar. */
+export function onSaveStatus(cb) {
+  saveStatusListener = typeof cb === 'function' ? cb : null;
+}
+
+function reportSave(ok, err = null) {
+  if (ok === lastSaveOk && ok) return;
+  lastSaveOk = ok;
+  try {
+    saveStatusListener?.(ok, err);
+  } catch {
+    // El aviso nunca debe romper el guardado
+  }
+}
+
+/** Id nuevo, único aunque se creen muchos en el mismo milisegundo. */
+export function makeUniqueId(prefix = 'id') {
+  const rnd = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID().replace(/-/g, '').slice(0, 12)
+    : `${Math.random().toString(36).slice(2, 10)}${Math.random().toString(36).slice(2, 6)}`;
+  return `${prefix}_${Date.now()}_${rnd}`;
+}
+
+// Listas que en SQLite tienen "id" como llave única: un id repetido o faltante hace fallar TODO el guardado.
+const ID_COLLECTIONS = {
+  accounts: 'acc_fix',
+  transactions: 'tx_fix',
+  tasks: 'task_fix',
+  investments: 'inv_fix',
+  investmentSales: 'sale_fix',
+  priceAlerts: 'pa_fix',
+  cashflowItems: 'cf_fix',
+  presets: 'preset_fix',
+  recurringRules: 'rec_fix',
+  budgets: 'bg_fix',
+  amortizationPlans: 'am_fix',
+  alerts: 'al_fix',
+  closedPeriods: 'period_fix',
+};
+
+function stableJSON(value) {
+  try {
+    return JSON.stringify(value);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Repara ids faltantes o repetidos (en el mismo objeto, sin copiarlo).
+ * - Copia exacta con el mismo id: se quita (es un duplicado).
+ * - Registro distinto con el mismo id, o sin id: recibe un id nuevo y se conserva.
+ * Devuelve cuántos registros se repararon.
+ */
+export function ensureUniqueIds(state) {
+  if (!state || typeof state !== 'object') return 0;
+  let fixed = 0;
+  for (const [key, prefix] of Object.entries(ID_COLLECTIONS)) {
+    const list = state[key];
+    if (!Array.isArray(list)) continue;
+    const seen = new Map();
+    const out = [];
+    let changed = false;
+    for (const item of list) {
+      if (!item || typeof item !== 'object') {
+        changed = true;
+        fixed += 1;
+        continue;
+      }
+      const id = item.id === undefined || item.id === null ? '' : String(item.id).trim();
+      if (!id) {
+        item.id = makeUniqueId(prefix);
+        changed = true;
+        fixed += 1;
+      } else if (seen.has(id)) {
+        changed = true;
+        fixed += 1;
+        if (stableJSON(seen.get(id)) === stableJSON(item)) continue; // copia exacta
+        item.id = makeUniqueId(prefix);
+      }
+      seen.set(String(item.id), item);
+      out.push(item);
+    }
+    if (changed) state[key] = out;
+  }
+  return fixed;
+}
 
 export function getInitialState() {
   return {
@@ -95,7 +188,12 @@ export async function initStorage() {
 
     if (hasStoredDb && rawState) {
       const sanitized = sanitizeState(rawState);
-      return { state: sanitized, engine: 'sqlite', migrated: false };
+      return {
+        state: sanitized,
+        engine: 'sqlite',
+        migrated: false,
+        strandedLocal: readStrandedLocalChanges(),
+      };
     }
 
     // Primera ejecución en SQLite: migrar desde localStorage si había datos
@@ -120,12 +218,36 @@ export async function initStorage() {
   } catch (err) {
     console.warn('No se pudo iniciar SQLite WASM; usando respaldo en localStorage:', err);
     storageEngine = 'localstorage';
+    // ¿Este teléfono ya tiene tus datos en la base? Entonces la app arranca sin ellos y hay que avisar.
+    const hasDatabase = await hasStoredDatabaseBytes().catch(() => false);
     return {
       state: loadState(),
       engine: 'localstorage',
       migrated: false,
       error: err,
+      databaseUnavailable: hasDatabase,
     };
+  }
+}
+
+/*
+ * Cambios capturados en una sesión en la que la base no abrió: quedaron en localStorage.
+ * Al volver a abrir con la base, ya no se leen de ahí; la app ofrece descargarlos como respaldo.
+ */
+export function readStrandedLocalChanges() {
+  const legacy = readLegacyLocalStorage();
+  if (!legacy || typeof legacy !== 'object') return null;
+  const hasData = ['transactions', 'investments', 'tasks', 'budgets'].some(
+    (k) => Array.isArray(legacy[k]) && legacy[k].length > 0
+  );
+  return hasData ? sanitizeState(legacy) : null;
+}
+
+export function clearStrandedLocalChanges() {
+  try {
+    localStorage.removeItem(STORAGE_KEY);
+  } catch {
+    // Ignorar
   }
 }
 
@@ -145,23 +267,38 @@ let pendingSaveState = null;
 let pendingSaveTimer = null;
 
 function writeStateNow(state) {
+  // Un id repetido o faltante haría fallar este y todos los guardados siguientes
+  ensureUniqueIds(state);
+
   if (storageEngine === 'sqlite' && isSQLiteReady()) {
     try {
-      return persistStateToSQLite(state).catch((err) => {
-        console.error('Error guardando SQLite en IndexedDB:', err);
-      });
+      return persistStateToSQLite(state).then(
+        () => {
+          reportSave(true);
+          return true;
+        },
+        (err) => {
+          console.error('Error guardando SQLite en IndexedDB:', err);
+          reportSave(false, err);
+          return false;
+        }
+      );
     } catch (err) {
       console.error('Error serializando estado en SQLite:', err);
+      reportSave(false, err);
       return Promise.resolve(false);
     }
   }
 
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    reportSave(true);
+    return Promise.resolve(true);
   } catch (err) {
     console.error('Error guardando estado local:', err);
+    reportSave(false, err);
+    return Promise.resolve(false);
   }
-  return Promise.resolve(true);
 }
 
 export function saveState(state) {
@@ -296,6 +433,8 @@ export function sanitizeState(raw) {
     closedPeriods: Array.isArray(raw.closedPeriods) ? raw.closedPeriods : [],
   };
 
+  // Ids faltantes o repetidos (p. ej. un respaldo editado a mano) harían fallar todos los guardados
+  ensureUniqueIds(sanitized);
   // Recupera el tipo de cambio de compra de lotes antiguos en USD y limpia cantidades (idempotente)
   migrateInvestmentLots(sanitized);
   return sanitized;

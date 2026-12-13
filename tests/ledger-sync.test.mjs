@@ -66,6 +66,8 @@ test('editar una compra sin asiento vinculado no toca Cuentas T', () => {
 
 test('si el asiento fue archivado por un cierre, crea un ajuste en lugar de modificar el pasado', () => {
   const state = makeState();
+  // Un cierre real guarda el asiento original en closedPeriods[].archivedTransactions
+  state.closedPeriods = [{ id: 'p1', archivedTransactions: state.transactions.filter((t) => t.id === 'buy1') }];
   state.transactions = state.transactions.filter((t) => t.id !== 'buy1');
   state.transactions.push({ id: 'open', date: '2026-03-01', concept: 'Apertura', lines: [
     { accountId: 'acc_inversiones', side: 'debit', amount: 19530 },

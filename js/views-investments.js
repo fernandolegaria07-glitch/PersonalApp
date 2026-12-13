@@ -28,6 +28,7 @@ import {
   executeInvestmentSale,
   refreshAllMarketData,
   refreshMarketHistory,
+  applyMarketRefresh,
   recordPortfolioSnapshot,
   buildPortfolioChartSeries,
   evaluatePriceAlerts,
@@ -169,20 +170,31 @@ export function buildMonthlyInvestmentReportText(rep) {
   return lines.join('\n');
 }
 
+/**
+ * Si la cuenta es de activo (GBM+, banco, efectivo) y no alcanza para `amountMXN`, devuelve
+ * { name, balance }. Tarjetas y otras cuentas de pasivo no se limitan (la compra queda a deber).
+ */
+function getAssetShortfall(accountId, amountMXN) {
+  const acc = (appState.accounts || []).find((a) => a.id === accountId);
+  if (!acc || acc.type !== 'activo') return null;
+  const balance = round2(getAccountBalanceFromLedger(accountId, appState.transactions, appState.accounts));
+  return amountMXN - balance > 0.005 ? { name: acc.name, balance } : null;
+}
+
 export async function handleRefreshMarketQuotes() {
   if (ui.invRefreshing) return;
   ui.invRefreshing = true;
   renderInversiones();
 
   try {
+    const before = { quotes: appState.marketQuotes, history: appState.marketHistory };
     // Cotizaciones e históricos no dependen entre sí: se descargan al mismo tiempo
     const [result, histRes] = await Promise.all([
       refreshAllMarketData(appState.investments, appState.marketQuotes, appState.marketSettings),
       refreshMarketHistory(appState.investments, appState.marketHistory, appState.marketSettings),
     ]);
-    appState.marketQuotes = result.marketQuotes;
-    appState.marketSettings = result.marketSettings;
-    appState.marketHistory = histRes.marketHistory;
+    // Solo lo descargado: no pisar claves de API ni cambios hechos mientras se descargaba
+    applyMarketRefresh(appState, before, result, histRes);
     recordPortfolioSnapshot(appState);
     saveState(appState);
 
@@ -1613,6 +1625,17 @@ export function openInvestmentModal(existingLot = null, prefill = null) {
         ? round2(Math.max(0, Number(document.getElementById('inv-buy-comm')?.value) || 0))
         : round2(Number(existingLot?.buyCommissionMXN) || 0);
 
+      // Comprar con dinero de una cuenta de activo (GBM+, banco...) requiere tener ese saldo
+      if (syncLedger) {
+        const srcId = document.getElementById('inv-source-acc')?.value || 'acc_gbm_cash';
+        const needMXN = round2((currency === 'USD' ? round2(totalInvested * fxRate) : totalInvested) + buyCommMXN);
+        const shortfall = getAssetShortfall(srcId, needMXN);
+        if (shortfall) {
+          showToast(`Saldo insuficiente en ${shortfall.name}: tienes ${formatCurrency(shortfall.balance)} y la compra es de ${formatCurrency(needMXN)}`);
+          return;
+        }
+      }
+
       const payload = {
         id: existingLot?.id || `inv_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         ticker,
@@ -1795,6 +1818,14 @@ export function openGbmCashModal(initialMode = 'fondear') {
       const amount = round2(Number(document.getElementById('gbm-amt').value) || 0);
       const date = document.getElementById('gbm-date').value || getTodayISO();
       if (amount <= 0) return;
+
+      // Retirar de GBM+ o fondear desde un banco: no puede salir más dinero del que hay
+      const fromAccId = mode === 'retirar' ? 'acc_gbm_cash' : mode === 'fondear' ? document.getElementById('gbm-other-acc').value : null;
+      const shortfall = fromAccId ? getAssetShortfall(fromAccId, amount) : null;
+      if (shortfall) {
+        showToast(`Saldo insuficiente en ${shortfall.name}: tienes ${formatCurrency(shortfall.balance)}`);
+        return;
+      }
 
       let tx;
       if (mode === 'inicial') {
