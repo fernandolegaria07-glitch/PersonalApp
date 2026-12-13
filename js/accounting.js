@@ -531,6 +531,37 @@ export function computeIncomeStatement(transactions, accounts, monthFilter = 'al
   };
 }
 
+/** Asiento de apertura que genera un cierre de periodo (repite saldos que ya están en lo archivado). */
+export function isPeriodOpeningTx(tx) {
+  return Boolean(tx?.periodOpening || (tx?.kind === 'saldo_inicial' && /^tx_open_/.test(String(tx.id || ''))));
+}
+
+/**
+ * Historial completo para cálculos que miran hacia atrás (ISR anual, rendimiento del año):
+ * los asientos archivados de todos los cierres más los vivos, sin los asientos de apertura
+ * de cada cierre (esos solo repiten saldos que ya están en lo archivado).
+ * Los saldos coinciden con los de los asientos vivos desde el último cierre y son correctos antes de él.
+ */
+export function getFullHistoryTransactions(state) {
+  const periods = Array.isArray(state?.closedPeriods) ? state.closedPeriods : [];
+  const live = state?.transactions || [];
+  if (periods.length === 0) return live;
+  const seen = new Set();
+  const out = [];
+  const add = (tx) => {
+    if (!tx || isPeriodOpeningTx(tx)) return;
+    if (tx.id && seen.has(tx.id)) return;
+    if (tx.id) seen.add(tx.id);
+    out.push(tx);
+  };
+  // closedPeriods guarda el más reciente primero
+  for (let i = periods.length - 1; i >= 0; i -= 1) {
+    for (const tx of periods[i]?.archivedTransactions || []) add(tx);
+  }
+  for (const tx of live) add(tx);
+  return out;
+}
+
 /**
  * Cierre / Corte de Periodo (CU-34):
  * - Salda en $0.00 Ingresos y Gastos transfiriendo utilidad/pérdida a 302 (Utilidad o Pérdida Ej. Anteriores).
@@ -690,6 +721,7 @@ export function executePeriodClose(state, periodLabel = '') {
     newPeriodTransactions.push({
       id: `tx_open_p_${nowTs}_${idx}`,
       kind: 'saldo_inicial',
+      periodOpening: true,
       date: openingDate,
       amount: pItem.amount,
       concept: pItem.concept,
@@ -737,6 +769,7 @@ export function executePeriodClose(state, periodLabel = '') {
     newPeriodTransactions.unshift({
       id: `tx_open_${nowTs}`,
       kind: 'saldo_inicial',
+      periodOpening: true,
       date: openingDate,
       amount: openDebitSum,
       concept: `Asiento de apertura (después de ${label})`,

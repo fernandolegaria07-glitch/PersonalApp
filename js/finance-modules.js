@@ -17,6 +17,7 @@ import {
   getTransactionLines,
   getTransactionTotalAmount,
   isGbmAssetAccount,
+  getNextAccountCode,
 } from './accounting.js';
 import { memoDerived } from './derived-cache.js';
 
@@ -519,6 +520,87 @@ export function getExpenseBudgetImpact(accountId, extraAmount, transactions, acc
 /* =========================================================
    CU-26 a CU-30: AMORTIZACIÓN DE PASIVOS (EXACTO EN CENTAVOS)
    ========================================================= */
+/** Gasto por los intereses de tus deudas (planes de amortización con interés). */
+export const INTEREST_EXPENSE_ACCOUNT = {
+  id: 'acc_intereses_deuda',
+  name: 'Intereses de deudas',
+  type: 'gastos',
+  icon: '💸',
+  builtin: true,
+};
+
+export function ensureInterestExpenseAccount(accounts) {
+  const found = accounts.find((a) => a.id === INTEREST_EXPENSE_ACCOUNT.id);
+  if (found) return found;
+  const acc = { ...INTEREST_EXPENSE_ACCOUNT, code: getNextAccountCode(accounts, 'gastos') };
+  accounts.push(acc);
+  return acc;
+}
+
+/**
+ * Asiento del pago de una cuota:
+ *   Debe  Pasivo del plan ............ capital de la cuota (baja la deuda)
+ *   Debe  Intereses de deudas (5xx) .. interés de la cuota (si tiene)
+ *   Haber Cuenta con la que pagaste .. total de la cuota
+ * Agrega la cuenta de intereses a `state.accounts` si hace falta.
+ */
+export function buildInstallmentPaymentTx(state, plan, installment, { fromAccountId, dateISO = getTodayISO() } = {}) {
+  const liability = state.accounts.find((a) => a.id === plan?.accountId);
+  if (!liability) throw new Error('La cuenta de la deuda de este plan ya no existe.');
+  const from = state.accounts.find((a) => a.id === fromAccountId);
+  if (!from || !['activo', 'pasivo'].includes(from.type) || from.id === liability.id) {
+    throw new Error('Elige la cuenta con la que pagaste.');
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dateISO))) throw new Error('Revisa la fecha del pago.');
+  const principal = round2(Number(installment?.principal) || 0);
+  const interest = round2(Number(installment?.interest) || 0);
+  const payment = round2(principal + interest);
+  if (payment <= 0) throw new Error('La cuota no tiene monto.');
+
+  const lines = [];
+  if (principal > 0) lines.push({ accountId: liability.id, side: 'debit', amount: principal });
+  if (interest > 0) {
+    const interestAcc = ensureInterestExpenseAccount(state.accounts);
+    lines.push({ accountId: interestAcc.id, side: 'debit', amount: interest });
+  }
+  lines.push({ accountId: from.id, side: 'credit', amount: payment });
+
+  const total = installment?.total || null;
+  return {
+    id: `tx_amort_${Date.now()}_${installment.number}`,
+    kind: 'pago_deuda',
+    date: dateISO,
+    amount: payment,
+    concept: `${plan.name || 'Plan de pago'} · Cuota ${installment.number}${total ? `/${total}` : ''}`,
+    primaryAccountId: liability.id,
+    secondaryAccountId: from.id,
+    debitAccountId: liability.id,
+    creditAccountId: from.id,
+    lines,
+    amortizationPayment: { planId: plan.id, number: installment.number },
+    reviewStatus: 'reviewed',
+    notes: interest > 0 ? `Capital ${principal.toFixed(2)} + intereses ${interest.toFixed(2)}` : '',
+    createdAt: Date.now(),
+  };
+}
+
+/** Marca o desmarca una cuota como pagada y guarda (o quita) el asiento ligado. */
+export function setInstallmentPaid(plan, number, paid, txId = null) {
+  const set = new Set(plan.paidInstallments || []);
+  const links = { ...(plan.paidTxIds || {}) };
+  if (paid) {
+    set.add(number);
+    if (txId) links[number] = txId;
+    else delete links[number];
+  } else {
+    set.delete(number);
+    delete links[number];
+  }
+  plan.paidInstallments = [...set].sort((a, b) => a - b);
+  plan.paidTxIds = links;
+  return plan;
+}
+
 export function buildAmortizationSchedule({
   mode = 'meses', // 'unico' | 'meses'
   principal = 0,

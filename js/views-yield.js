@@ -2,7 +2,7 @@
  * Vista "Cuentas que rinden": Mercado Pago, DiDi, Nu, etc.
  * La lógica (cálculo diario, topes, historial de tasas y asientos) vive en yield-accounts.js.
  */
-import { round2, formatCurrency, getTodayISO, getNextAccountCode, addDaysISO } from './accounting.js';
+import { round2, formatCurrency, getTodayISO, getNextAccountCode, addDaysISO, getFullHistoryTransactions } from './accounting.js';
 import {
   YIELD_PROVIDERS,
   YIELD_PAYOUTS,
@@ -84,7 +84,9 @@ export function renderRendimientosView(ctx) {
   const { appState, ui, els } = ctx;
   const today = getTodayISO();
   const accounts = appState.accounts.filter(isYieldAccount);
-  const summaries = accounts.map((a) => getYieldAccountSummary(a, appState.transactions, today));
+  // Con lo archivado en cierres de periodo: si no, "Registrado en el año" vuelve a $0 al cerrar
+  const history = getFullHistoryTransactions(appState);
+  const summaries = accounts.map((a) => getYieldAccountSummary(a, history, today));
 
   const totalToday = round2(summaries.reduce((s, x) => s + x.estimatedToday, 0));
   const totalMonthly = round2(summaries.reduce((s, x) => s + x.monthlyEstimate, 0));
@@ -256,7 +258,7 @@ function openYieldAccountModal(ctx, existing) {
   const isEdit = Boolean(existing);
   const cfg = existing?.yieldConfig;
   const firstRate = cfg ? (cfg.rates || [])[0] || {} : {};
-  const posted = isEdit && hasPostedYield(existing, appState.transactions);
+  const posted = isEdit && hasPostedYield(existing, getFullHistoryTransactions(appState));
   const convertible = appState.accounts.filter(
     (a) => a.type === 'activo' && !isYieldAccount(a) && !NON_CONVERTIBLE.has(a.id)
   );
@@ -517,7 +519,7 @@ function openYieldMoveModal(ctx, account, mode) {
     const otherId = document.getElementById('ym-other').value;
     if (amount <= 0 || !otherId) return;
     if (!isDeposit) {
-      const s = getYieldAccountSummary(account, appState.transactions, date);
+      const s = getYieldAccountSummary(account, getFullHistoryTransactions(appState), date);
       if (amount > round2(s.ledgerBalance + 0.001)) {
         document.getElementById('ym-error').textContent =
           `En Cuentas T solo hay ${formatCurrency(s.ledgerBalance)} al ${ctx.formatDateShort(date)}. Si tu app tiene más, primero usa "Ajustar a saldo real".`;
@@ -624,7 +626,7 @@ function openYieldAdjustModal(ctx, account) {
 function openYieldRatesModal(ctx, account) {
   const { appState, els, escapeHTML } = ctx;
   const draw = (errorMsg = '') => {
-    const s = getYieldAccountSummary(account, appState.transactions, getTodayISO());
+    const s = getYieldAccountSummary(account, getFullHistoryTransactions(appState), getTodayISO());
     ctx.openModal();
     els.modalSheet.innerHTML = `
       <div class="sheet-handle"></div>
@@ -744,7 +746,7 @@ function renderComparadorView(ctx) {
   const amount = amountRaw !== undefined && amountRaw !== null && String(amountRaw).trim() !== '' ? Number(amountRaw) : null;
   const r = compareYieldOptions({
     accounts: appState.accounts,
-    transactions: appState.transactions,
+    transactions: getFullHistoryTransactions(appState),
     offers: appState.yieldOffers || [],
     amount: Number.isFinite(amount) && amount >= 0 ? amount : null,
     todayISO: today,
@@ -883,7 +885,7 @@ function renderComparadorView(ctx) {
       if (!m) return;
       // No mover más de lo que hay registrado en Cuentas T (el estimado incluye días aún no registrados)
       const fromAcc = appState.accounts.find((a) => a.id === m.fromId);
-      const ledger = getYieldAccountSummary(fromAcc, appState.transactions, today).ledgerBalance;
+      const ledger = getYieldAccountSummary(fromAcc, getFullHistoryTransactions(appState), today).ledgerBalance;
       const amountToMove = round2(Math.min(m.amount, ledger));
       if (amountToMove < 0.01) return;
       if (!confirm(`¿Registrar una transferencia de ${formatCurrency(amountToMove)} de ${m.from.name} a ${m.to.name} con fecha de hoy?\n\nHazla también en tus apps.`)) return;
