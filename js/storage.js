@@ -7,6 +7,7 @@ import { DEFAULT_ACCOUNTS, getNextAccountCode } from './accounting.js';
 import { DEFAULT_PRESETS } from './finance-modules.js';
 import { migrateInvestmentLots } from './investments.js';
 import { isYieldAccount, ensureYieldIncomeAccount } from './yield-accounts.js';
+import { normalizeOffers } from './yield-compare.js';
 import {
   initSQLiteEngine,
   isSQLiteReady,
@@ -25,6 +26,7 @@ export function getInitialState() {
     version: 3,
     theme: 'auto', // 'auto' | 'light' | 'dark'
     simpleMode: false, // true: textos sin términos contables (Entró / Salió / Te queda)
+    yieldOffers: [], // Comparador: apps que quieres comparar sin tener cuenta (paso 6)
     accounts: structuredClone(DEFAULT_ACCOUNTS),
     transactions: [],
     tasks: [],
@@ -248,6 +250,7 @@ export function sanitizeState(raw) {
     version: 3,
     theme: ['auto', 'light', 'dark'].includes(raw.theme) ? raw.theme : 'auto',
     simpleMode: raw.simpleMode === true,
+    yieldOffers: normalizeOffers(raw.yieldOffers),
     accounts,
     transactions,
     tasks: Array.isArray(raw.tasks) ? raw.tasks : [],

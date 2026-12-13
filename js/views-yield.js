@@ -18,6 +18,7 @@ import {
   monthShortLabel,
   processYieldAccounts,
 } from './yield-accounts.js';
+import { compareYieldOptions, buildOffer } from './yield-compare.js';
 
 /**
  * Guarda y vuelve a dibujar. Antes registra los meses ya terminados: así una cuenta con fecha de inicio
@@ -86,7 +87,13 @@ export function renderRendimientosView(ctx) {
   const totalYear = round2(summaries.reduce((s, x) => s + x.earnedThisYear, 0));
   const avgRate = totalToday > 0 ? round2((totalMonthly * 12 * 100) / totalToday) : 0;
 
+  if (ui.yieldSubTab === 'comparar' && accounts.length > 0) {
+    renderComparadorView(ctx);
+    return;
+  }
+
   els.main.innerHTML = `
+    ${accounts.length > 0 ? renderYieldTabsHTML(ui) : ''}
     <div class="search-bar">
       <button id="btn-new-yield" class="btn btn-primary btn-sm" style="flex:1;" type="button">+ Cuenta que rinde</button>
     </div>
@@ -129,6 +136,7 @@ export function renderRendimientosView(ctx) {
     `}
   `;
 
+  bindYieldTabs(ctx);
   document.getElementById('btn-new-yield')?.addEventListener('click', () => openYieldAccountModal(ctx, null));
   document.getElementById('btn-first-yield')?.addEventListener('click', () => openYieldAccountModal(ctx, null));
 
@@ -687,4 +695,271 @@ function openYieldRatesModal(ctx, account) {
     });
   };
   draw();
+}
+
+/* =========================================================
+   COMPARADOR (PASO 6)
+   ========================================================= */
+function renderYieldTabsHTML(ui) {
+  const tab = ui.yieldSubTab === 'comparar' ? 'comparar' : 'cuentas';
+  return `
+    <div class="segmented">
+      <button class="seg-btn ${tab === 'cuentas' ? 'active' : ''}" data-ytab="cuentas" type="button">🌱 Mis cuentas</button>
+      <button class="seg-btn ${tab === 'comparar' ? 'active' : ''}" data-ytab="comparar" type="button">⚖️ Comparador</button>
+    </div>
+  `;
+}
+
+function bindYieldTabs(ctx) {
+  ctx.els.main.querySelectorAll('[data-ytab]').forEach((b) => {
+    b.addEventListener('click', () => {
+      ctx.ui.yieldSubTab = b.dataset.ytab;
+      renderRendimientosView(ctx);
+    });
+  });
+}
+
+function perMonth(annual) {
+  return formatCurrency(round2((Number(annual) || 0) / 12));
+}
+
+function optionLabel(o, escapeHTML) {
+  return `${o.icon || '🌱'} ${escapeHTML(o.name)}`;
+}
+
+function renderComparadorView(ctx) {
+  const { appState, ui, els, escapeHTML } = ctx;
+  const today = getTodayISO();
+  const amountRaw = ui.cmpAmount;
+  const amount = amountRaw !== undefined && amountRaw !== null && String(amountRaw).trim() !== '' ? Number(amountRaw) : null;
+  const r = compareYieldOptions({
+    accounts: appState.accounts,
+    transactions: appState.transactions,
+    offers: appState.yieldOffers || [],
+    amount: Number.isFinite(amount) && amount >= 0 ? amount : null,
+    todayISO: today,
+  });
+  const worthIt = !r.isSimulation && r.gainPerYear >= 1;
+
+  els.main.innerHTML = `
+    ${renderYieldTabsHTML(ui)}
+
+    <div class="search-bar" style="align-items:center;">
+      <input id="cmp-amount" class="input num" type="number" inputmode="decimal" step="0.01" min="0"
+        placeholder="Tu saldo: ${formatCurrency(r.currentTotal)}" value="${r.isSimulation ? escapeHTML(String(ui.cmpAmount)) : ''}"
+        aria-label="Monto a repartir" style="flex:1;" />
+      ${r.isSimulation ? '<button id="cmp-reset" class="btn btn-secondary btn-sm" type="button">Mi saldo</button>' : ''}
+    </div>
+
+    <section class="card hero-card" style="background: linear-gradient(140deg, #1e1b4b 0%, #4338ca 55%, #0ea5e9 100%);">
+      ${r.isSimulation ? `
+        <div class="report-hero-top">
+          <div class="hero-label">Si tuvieras ${formatCurrency(r.total)} repartido así</div>
+          <div class="savings-pill">≈ ${pct(r.bestRate)} anual</div>
+        </div>
+        <div class="report-hero-amount num">+${formatCurrency(r.bestAnnual)} <span style="font-size:15px; opacity:0.8; font-weight:600;">al año</span></div>
+        <div style="font-size:12.5px; opacity:0.9;">≈ ${perMonth(r.bestAnnual)} al mes. Es una simulación: no cambia nada.</div>
+      ` : `
+        <div class="report-hero-top">
+          <div class="hero-label">Con tus ${formatCurrency(r.currentTotal)} en cuentas que rinden</div>
+          <div class="savings-pill">${worthIt ? `+${formatCurrency(r.gainPerYear)} al año` : '✓ Ya es el mejor reparto'}</div>
+        </div>
+        <div class="hero-grid" style="margin-top:6px;">
+          <div class="hero-mini"><span>Hoy ganas al año</span><strong class="num">${formatCurrency(r.currentAnnual)}</strong><span>${pct(r.currentRate)} · ${perMonth(r.currentAnnual)}/mes</span></div>
+          <div class="hero-mini"><span>Repartido mejor</span><strong class="num">${formatCurrency(r.bestAnnual)}</strong><span>${pct(r.bestRate)} · ${perMonth(r.bestAnnual)}/mes</span></div>
+        </div>
+      `}
+    </section>
+
+    ${worthIt ? `
+      <div class="section-head"><h3 class="section-title">Qué mover</h3></div>
+      <div class="list-stack">
+        ${r.moves.map((m, i) => `
+          <article class="card" style="padding:12px 14px;">
+            <div style="font-size:14px; line-height:1.45;">
+              Mueve <strong class="num">${formatCurrency(m.amount)}</strong> de ${optionLabel(m.from, escapeHTML)} a ${optionLabel(m.to, escapeHTML)}
+              ${m.to.kind === 'oferta' ? '<span class="tag" style="margin-left:2px;">Oferta</span>' : ''}
+            </div>
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:6px;">
+              <span class="num text-green" style="font-weight:760; font-size:13px;">+${formatCurrency(m.gainPerYear)} al año · +${perMonth(m.gainPerYear)}/mes</span>
+              ${m.from.kind === 'cuenta' && m.to.kind === 'cuenta'
+                ? `<button class="preset-chip" data-cmp-move="${i}" type="button">Registrar</button>`
+                : ''}
+            </div>
+            ${m.to.kind === 'oferta' ? '<div style="font-size:11.5px; color:var(--text-secondary); margin-top:4px;">Todavía no tienes esta cuenta. Si la abres, agrégala en <strong>Mis cuentas</strong>.</div>' : ''}
+          </article>
+        `).join('')}
+      </div>
+    ` : ''}
+
+    ${r.idleTotal >= 1 && r.idleExtraAnnual >= 1 && r.idleSplit.length > 0 ? `
+      <div class="card" style="padding:12px 14px; background:rgba(16, 185, 129, 0.1);">
+        <div style="font-size:13.5px; line-height:1.5;">
+          💤 Tienes <strong class="num">${formatCurrency(r.idleTotal)}</strong> que no rinde en
+          ${r.idle.map((x) => `${x.account.icon || ''} ${escapeHTML(x.account.name)}`).join(', ')}.
+          Si lo pasas a ${r.idleSplit
+            .map((x) => `${optionLabel(x.option, escapeHTML)}${r.idleSplit.length > 1 ? ` (<span class="num">${formatCurrency(x.amount)}</span>)` : ''}`)
+            .join(' y ')} ganarías aprox.
+          <strong class="num text-green">+${formatCurrency(r.idleExtraAnnual)} al año</strong> (${perMonth(r.idleExtraAnnual)}/mes).
+        </div>
+      </div>
+    ` : ''}
+
+    <div class="section-head">
+      <h3 class="section-title">Opciones</h3>
+      <button id="btn-new-offer" class="link-btn" type="button" style="font-size:13px;">+ Agregar oferta</button>
+    </div>
+    <div class="list-stack">
+      ${r.rows.map((row) => `
+        <article class="card" style="padding:12px 14px;">
+          <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+            <div style="min-width:0;">
+              <div style="font-weight:760; font-size:14.5px;">
+                ${optionLabel(row, escapeHTML)} ${row.kind === 'oferta' ? '<span class="tag">Oferta</span>' : ''}
+              </div>
+              <div style="font-size:12px; color:var(--text-secondary); margin-top:2px;">${escapeHTML(rateText(row))}</div>
+            </div>
+            ${row.kind === 'oferta' ? `
+              <div style="display:flex; gap:8px;">
+                <button class="link-btn" data-edit-offer="${row.id}" type="button" style="font-size:12px;">Editar</button>
+                <button class="link-btn text-red" data-del-offer="${row.id}" type="button" style="font-size:12px;">Quitar</button>
+              </div>
+            ` : ''}
+          </div>
+          <div class="kpi-grid" style="margin-top:8px;">
+            ${r.isSimulation ? '' : `
+              <div class="kpi-card"><div class="kpi-title">Hoy tienes</div><div class="kpi-value num" style="font-size:14.5px;">${formatCurrency(row.current)}</div>
+                <div style="font-size:11px; color:var(--text-secondary);">${formatCurrency(row.currentAnnual)}/año${row.current > 0 ? ` · ${pct(row.effectiveRate)}` : ''}</div></div>`}
+            <div class="kpi-card"><div class="kpi-title">${r.isSimulation ? 'Pondrías' : 'Sugerido'}</div><div class="kpi-value num ${!r.isSimulation && Math.abs(row.suggested - row.current) >= 1 ? 'text-accent' : ''}" style="font-size:14.5px;">${formatCurrency(row.suggested)}</div>
+              <div style="font-size:11px; color:var(--text-secondary);">${formatCurrency(row.suggestedAnnual)}/año</div></div>
+          </div>
+        </article>
+      `).join('')}
+    </div>
+
+    <p style="font-size:11.5px; color:var(--text-secondary); line-height:1.5; margin:4px 2px 0;">
+      ℹ️ Cálculo aproximado con la tasa vigente hoy y el saldo estimado de cada cuenta, sin ISR.
+      No toma en cuenta si necesitas el dinero disponible ni la protección de cada institución
+      (por ejemplo, el seguro de depósitos de las SOFIPOs). Revisa las condiciones de cada app antes de mover tu dinero.
+    </p>
+  `;
+
+  bindYieldTabs(ctx);
+  const amountInput = document.getElementById('cmp-amount');
+  amountInput?.addEventListener('change', () => {
+    ui.cmpAmount = amountInput.value;
+    renderComparadorView(ctx);
+  });
+  document.getElementById('cmp-reset')?.addEventListener('click', () => {
+    ui.cmpAmount = '';
+    renderComparadorView(ctx);
+  });
+  document.getElementById('btn-new-offer')?.addEventListener('click', () => openOfferModal(ctx, null));
+  els.main.querySelectorAll('[data-edit-offer]').forEach((b) => {
+    b.addEventListener('click', () => {
+      const found = (appState.yieldOffers || []).find((o) => o.id === b.dataset.editOffer);
+      if (found) openOfferModal(ctx, found);
+    });
+  });
+  els.main.querySelectorAll('[data-del-offer]').forEach((b) => {
+    b.addEventListener('click', () => {
+      appState.yieldOffers = (appState.yieldOffers || []).filter((o) => o.id !== b.dataset.delOffer);
+      commit(ctx, 'Oferta quitada');
+    });
+  });
+  els.main.querySelectorAll('[data-cmp-move]').forEach((b) => {
+    b.addEventListener('click', () => {
+      const m = r.moves[Number(b.dataset.cmpMove)];
+      if (!m) return;
+      // No mover más de lo que hay registrado en Cuentas T (el estimado incluye días aún no registrados)
+      const fromAcc = appState.accounts.find((a) => a.id === m.fromId);
+      const ledger = getYieldAccountSummary(fromAcc, appState.transactions, today).ledgerBalance;
+      const amountToMove = round2(Math.min(m.amount, ledger));
+      if (amountToMove < 0.01) return;
+      if (!confirm(`¿Registrar una transferencia de ${formatCurrency(amountToMove)} de ${m.from.name} a ${m.to.name} con fecha de hoy?\n\nHazla también en tus apps.`)) return;
+      appState.transactions.push(
+        transferTx({
+          id: `tx_ycmp_${Date.now()}`,
+          date: today,
+          amount: amountToMove,
+          fromId: m.fromId,
+          toId: m.toId,
+          concept: `Movimiento a ${m.to.name} (mejor rendimiento)`,
+          notes: `Sugerido por el comparador: +${formatCurrency(m.gainPerYear)} al año`,
+        })
+      );
+      commit(ctx, `${formatCurrency(amountToMove)} movidos a ${m.to.name}`);
+    });
+  });
+}
+
+function openOfferModal(ctx, existing) {
+  const { appState, els, escapeHTML } = ctx;
+  const isEdit = Boolean(existing);
+  const providerGuess = YIELD_PROVIDERS.find((p) => p.name === existing?.name)?.name || (isEdit ? 'Otra' : 'Nu');
+  ctx.openModal();
+  els.modalSheet.innerHTML = `
+    <div class="sheet-handle"></div>
+    <div class="sheet-header">
+      <h2 class="sheet-title">${isEdit ? 'Editar oferta' : '⚖️ Oferta para comparar'}</h2>
+      <button class="sheet-close" id="close-modal" type="button">✕</button>
+    </div>
+    <p style="font-size:12.5px; color:var(--text-secondary); margin:0 0 12px; line-height:1.45;">
+      Una app que todavía no usas. No crea cuentas ni movimientos: solo entra al comparador.
+    </p>
+    <form id="offer-form">
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label" for="of-provider">App</label>
+          <select id="of-provider" class="select">
+            ${YIELD_PROVIDERS.map((p) => `<option value="${p.name}" ${p.name === providerGuess ? 'selected' : ''}>${p.icon} ${p.name}</option>`).join('')}
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="of-name">Nombre</label>
+          <input id="of-name" class="input" type="text" maxlength="40" required value="${escapeHTML(existing?.name || providerGuess)}" />
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label" for="of-rate">Tasa anual (%)</label>
+          <input id="of-rate" class="input num" type="number" inputmode="decimal" step="0.01" min="0" max="100" required placeholder="14.00" value="${existing?.annualRate ?? ''}" />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="of-cap">Tope (opcional, $)</label>
+          <input id="of-cap" class="input num" type="number" inputmode="decimal" step="0.01" min="0" placeholder="Sin tope" value="${existing?.capAmount ?? ''}" />
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="of-above">Tasa arriba del tope (%)</label>
+        <input id="of-above" class="input num" type="number" inputmode="decimal" step="0.01" min="0" max="100" placeholder="0" value="${existing?.capAmount ? existing.rateAbove : ''}" />
+      </div>
+      <p id="of-error" class="text-red" style="font-size:12.5px; margin:0 0 8px;"></p>
+      <button class="btn btn-primary" type="submit">${isEdit ? 'Guardar' : 'Agregar al comparador'}</button>
+    </form>
+  `;
+  document.getElementById('close-modal').addEventListener('click', ctx.closeModal);
+  const providerSel = document.getElementById('of-provider');
+  providerSel.addEventListener('change', () => {
+    document.getElementById('of-name').value = providerSel.value === 'Otra' ? '' : providerSel.value;
+  });
+  document.getElementById('offer-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    try {
+      const offer = buildOffer({
+        id: existing?.id,
+        name: document.getElementById('of-name').value,
+        provider: providerSel.value,
+        annualRate: document.getElementById('of-rate').value,
+        capAmount: document.getElementById('of-cap').value,
+        rateAbove: document.getElementById('of-above').value,
+      });
+      const list = Array.isArray(appState.yieldOffers) ? appState.yieldOffers : [];
+      appState.yieldOffers = isEdit ? list.map((o) => (o.id === offer.id ? offer : o)) : [...list, offer];
+      ctx.closeModal();
+      commit(ctx, isEdit ? 'Oferta actualizada' : `${offer.name} agregada al comparador`);
+    } catch (err) {
+      document.getElementById('of-error').textContent = err.message || 'Revisa los datos.';
+    }
+  });
 }
