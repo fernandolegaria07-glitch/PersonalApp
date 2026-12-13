@@ -32,6 +32,7 @@ import {
   generateAlertICS,
   triggerTestNotification,
 } from './finance-modules.js';
+import { postYieldUntil } from './yield-accounts.js';
 
 function sortAccountsByCode(accounts) {
   return [...accounts].sort((a, b) =>
@@ -1880,6 +1881,9 @@ function renderCierreYHistoricoHTML(container, ctx) {
       return;
     }
     try {
+      // Antes de archivar, registrar el rendimiento de las cuentas que rinden hasta hoy
+      // (después del cierre los saldos anteriores quedan archivados y esos días se perderían).
+      postYieldUntil(appState, getTodayISO());
       const res = executePeriodClose(appState, label);
       appState.accounts = res.accounts;
       appState.closedPeriods.unshift(res.closedPeriodRecord);

@@ -5,6 +5,7 @@ Aplicación web progresiva (PWA) gratuita, permanente, 100% offline y privada pa
 ## Qué incluye
 - **Resumen:** Patrimonio neto, activos disponibles, deudas, ingresos y gastos del mes, saldos por cuenta y tareas próximas.
 - **Cuentas T automáticas:** Cada gasto, ingreso, transferencia, pago de deuda o saldo inicial genera automáticamente su **Cargo (Debe)** y **Abono (Haber)**, calcula **Movimiento Deudor (MD)**, **Movimiento Acreedor (MA)**, **Saldo Deudor (SD)** / **Saldo Acreedor (SA)** y te muestra la **Balanza de Comprobación** cuadrada.
+- **Cuentas que rinden:** Mercado Pago, DiDi, Nu y otras apps con un solo saldo, historial de tasas y topes. El rendimiento se calcula día por día y se registra cada mes en la cuenta **406 Rendimientos / Intereses**; con *Ajustar a saldo real* cuadras contra lo que dice tu app.
 - **Sección de Tareas:** Independiente de finanzas, con prioridades (Alta/Media/Baja), etiquetas, fechas límite, alertas de vencimiento y barra de progreso.
 - **Local + Respaldo JSON:** Todo se guarda en tu dispositivo (sin cuentas ni suscripciones) con botones para exportar y restaurar respaldos `.json`.
 

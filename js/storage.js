@@ -6,6 +6,7 @@
 import { DEFAULT_ACCOUNTS, getNextAccountCode } from './accounting.js';
 import { DEFAULT_PRESETS } from './finance-modules.js';
 import { migrateInvestmentLots } from './investments.js';
+import { isYieldAccount, ensureYieldIncomeAccount } from './yield-accounts.js';
 import {
   initSQLiteEngine,
   isSQLiteReady,
@@ -222,6 +223,9 @@ export function sanitizeState(raw) {
       if (def) accounts.push({ ...def });
     }
   }
+
+  // Cuentas con rendimiento (Mercado Pago, DiDi...): asegurar la cuenta 406 de Rendimientos
+  if (accounts.some(isYieldAccount)) ensureYieldIncomeAccount(accounts);
 
   // Asignar código contable (1xx..5xx) si viene de una versión anterior sin código
   for (const acc of accounts) {
