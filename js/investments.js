@@ -11,6 +11,7 @@ import {
   formatLocalDateISO,
   addDaysISO,
   buildTAccounts,
+  getTransactionLines,
 } from './accounting.js';
 import { memoDerived } from './derived-cache.js';
 
@@ -180,7 +181,7 @@ export function migrateInvestmentLots(state) {
       lot.fxRate = Math.round(fx * 10000) / 10000;
     }
     lot.ledgerTxId = tx.id;
-    lot.ledgerSourceAccountId = tx.lines.find((l) => l.side === 'credit')?.accountId || null;
+    lot.ledgerSourceAccountId = getCreditSourceId(tx);
     usedTxIds.add(tx.id);
     migrated += 1;
   }
@@ -191,8 +192,32 @@ export function migrateInvestmentLots(state) {
    SINCRONÍA COMPRA ↔ ASIENTO CONTABLE (editar / borrar compras)
    ========================================================= */
 
+/**
+ * Asegura que el asiento tenga sus líneas explícitas (tx.lines). Los asientos simples guardados
+ * antes solo traían cargo/abono; sin líneas, editar o borrar la compra no encontraba el asiento
+ * original y terminaba creando ajustes o reversas de más.
+ */
+function ensureTxLines(tx) {
+  if (!tx) return tx;
+  if (!Array.isArray(tx.lines) || tx.lines.length < 2) {
+    const lines = getTransactionLines(tx);
+    if (lines.length >= 2) tx.lines = lines;
+  }
+  return tx;
+}
+
 const getInvDebitLine = (tx) =>
-  (tx?.lines || []).find((l) => l.accountId === 'acc_inversiones' && l.side === 'debit') || null;
+  (ensureTxLines(tx)?.lines || []).find((l) => l.accountId === 'acc_inversiones' && l.side === 'debit') || null;
+
+const getCreditSourceId = (tx) =>
+  (ensureTxLines(tx)?.lines || []).find((l) => l.side === 'credit')?.accountId || null;
+
+/** ¿El asiento quedó guardado en un periodo cerrado? (si no está vivo ni archivado, alguien lo borró) */
+function isTxArchived(state, txId) {
+  return (state.closedPeriods || []).some((p) =>
+    (p?.archivedTransactions || []).some((t) => t?.id === txId)
+  );
+}
 
 /** Asiento de compra vinculado al lote que sigue vivo en el periodo actual (no archivado por un cierre). */
 export function findLotLedgerTx(state, lot) {
@@ -241,10 +266,12 @@ export function syncLotLedgerOnEdit(state, oldLot, newLot, currentUsdMxn) {
   const deltaMXN = round2(getLotCostMXN(newLot, currentUsdMxn) - getLotCostMXN(oldLot, currentUsdMxn));
   const ticker = normalizeTicker(newLot.ticker);
   const tx = findLotLedgerTx(state, oldLot);
+  // El asiento de la compra se borró a mano en Contabilidad: no hay nada que ajustar
+  if (!tx && !isTxArchived(state, oldLot.ledgerTxId)) return { action: 'none', deltaMXN: 0 };
 
   if (tx) {
     const invLine = getInvDebitLine(tx);
-    const srcLine = (tx.lines || []).find((l) => l.side === 'credit');
+    const srcLine = (ensureTxLines(tx).lines || []).find((l) => l.side === 'credit');
     if (invLine && srcLine) {
       const newInv = round2(Number(invLine.amount) + deltaMXN);
       const newSrc = round2(Number(srcLine.amount) + deltaMXN);
@@ -265,7 +292,7 @@ export function syncLotLedgerOnEdit(state, oldLot, newLot, currentUsdMxn) {
     concept: `Ajuste compra ${ticker}`,
     date: getTodayISO(),
     amount: deltaMXN,
-    sourceAccountId: tx?.lines?.find((l) => l.side === 'credit')?.accountId || newLot.ledgerSourceAccountId || 'acc_gbm_cash',
+    sourceAccountId: getCreditSourceId(tx) || newLot.ledgerSourceAccountId || 'acc_gbm_cash',
     increaseInvestment: deltaMXN > 0,
     notes: 'Corrección por edición de una compra cuyo asiento original ya no es editable.',
   });
@@ -283,7 +310,10 @@ export function removeLotFromLedger(state, lot, currentUsdMxn) {
   if (!lot?.ledgerTxId) return { action: 'none', amountMXN: 0 };
   const costMXN = getLotCostMXN(lot, currentUsdMxn);
   const tx = findLotLedgerTx(state, lot);
-  const sourceAccountId = tx?.lines?.find((l) => l.side === 'credit')?.accountId || lot.ledgerSourceAccountId || 'acc_gbm_cash';
+  // Si el asiento ya no existe ni está archivado (se borró en Contabilidad), su efecto ya se quitó:
+  // registrar una reversa crearía dinero que nunca salió.
+  if (!tx && !isTxArchived(state, lot.ledgerTxId)) return { action: 'none', amountMXN: 0 };
+  const sourceAccountId = getCreditSourceId(tx) || lot.ledgerSourceAccountId || 'acc_gbm_cash';
 
   const invLine = getInvDebitLine(tx);
   if (tx && invLine && Math.abs(Number(invLine.amount) - costMXN) < 0.01) {
@@ -1296,6 +1326,36 @@ export function getAutoRefreshIntervalMs(marketSettings = {}) {
   const hasProxy = Boolean(normalizeProxyBaseUrl(marketSettings?.sicProxyUrl));
   const hasTwelveData = Boolean(String(marketSettings?.twelveDataKey || '').trim());
   return !hasProxy && hasTwelveData ? 5 * 60 * 1000 : 60 * 1000;
+}
+
+/**
+ * Aplica una descarga de precios SOBRE el estado actual, sin reemplazarlo completo.
+ * `before` son las referencias de marketQuotes/marketHistory al empezar la descarga: solo se copian
+ * los tickers que la descarga cambió. Así no se pierde nada que el usuario guardara mientras tanto
+ * (claves de API, URL del proxy, un precio manual, un respaldo restaurado).
+ */
+export function applyMarketRefresh(state, before, result, histRes) {
+  if (result) {
+    if (!state.marketQuotes || typeof state.marketQuotes !== 'object') state.marketQuotes = {};
+    for (const [ticker, quote] of Object.entries(result.marketQuotes || {})) {
+      if (quote !== before?.quotes?.[ticker]) state.marketQuotes[ticker] = quote;
+    }
+    if (result.fxUpdated && result.marketSettings) {
+      const s = result.marketSettings;
+      state.marketSettings = {
+        ...(state.marketSettings || {}),
+        usdMxn: s.usdMxn,
+        usdMxnUpdatedAt: s.usdMxnUpdatedAt,
+        usdMxnSource: s.usdMxnSource,
+      };
+    }
+  }
+  if (histRes) {
+    if (!state.marketHistory || typeof state.marketHistory !== 'object') state.marketHistory = {};
+    for (const [ticker, hist] of Object.entries(histRes.marketHistory || {})) {
+      if (hist !== before?.history?.[ticker]) state.marketHistory[ticker] = hist;
+    }
+  }
 }
 
 export async function refreshAllMarketData(investments = [], marketQuotes = {}, marketSettings = {}) {

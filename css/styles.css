@@ -3040,3 +3040,39 @@ body.is-locked .fab { visibility: hidden; }
 @media (prefers-reduced-motion: reduce) {
   .lock-card.shake { animation: none; }
 }
+
+/* Aviso fijo de almacenamiento: guardado que falló, base que no abrió o cambios por recuperar.
+   Queda debajo de la pantalla de PIN (z-index 10000) para no mostrar nada con la app bloqueada. */
+.storage-banner {
+  position: fixed;
+  left: 10px;
+  right: 10px;
+  /* Abajo, sobre la barra de pestañas: arriba tapaba el menú y los botones del encabezado.
+     Deja libre el espacio de los avisos rápidos (toast). */
+  bottom: calc(var(--tabbar-height) + var(--safe-bottom) + 68px);
+  z-index: 70;
+  background: #7f1d1d;
+  color: #fff;
+  border-radius: 14px;
+  padding: 12px 14px;
+  font-size: 13.5px;
+  line-height: 1.4;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.35);
+}
+.storage-banner p { margin: 0 0 10px; }
+.storage-banner-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.storage-banner button {
+  background: #fff;
+  color: #7f1d1d;
+  border: 0;
+  border-radius: 999px;
+  padding: 8px 14px;
+  font-weight: 700;
+  font-size: 13px;
+  min-height: 36px;
+}
+.storage-banner button.storage-banner-secondary {
+  background: transparent;
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.6);
+}
