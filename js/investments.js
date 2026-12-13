@@ -1265,6 +1265,39 @@ async function fetchEquityQuote(ticker, currency, marketSettings = {}) {
 /**
  * Actualiza tipo de cambio USD/MXN y cotizaciones en vivo de todo el portafolio.
  */
+/** Un precio descargado hace menos de esto se muestra como "En vivo". */
+export const LIVE_QUOTE_FRESH_MS = 5 * 60 * 1000;
+
+/**
+ * Describe qué tan viejo es un precio: "hace 2 min", "hace 3 h", "hace 2 días".
+ * fresh = true si es lo bastante reciente para llamarlo "En vivo".
+ */
+export function describeQuoteAge(updatedAt, now = Date.now()) {
+  const ts = Number(updatedAt);
+  if (!Number.isFinite(ts) || ts <= 0) return { text: '', fresh: false };
+  const diff = Math.max(0, now - ts);
+  const mins = Math.floor(diff / 60000);
+  const hours = Math.floor(mins / 60);
+  const days = Math.floor(hours / 24);
+  let text;
+  if (mins < 1) text = 'hace un momento';
+  else if (mins < 60) text = `hace ${mins} min`;
+  else if (hours < 24) text = `hace ${hours} h`;
+  else text = days === 1 ? 'hace 1 día' : `hace ${days} días`;
+  return { text, fresh: diff < LIVE_QUOTE_FRESH_MS };
+}
+
+/**
+ * Cada cuánto pedir precios solos mientras la pestaña Inversiones está abierta.
+ * Twelve Data gratis permite solo 800 consultas al día: si es la fuente principal
+ * de acciones (sin proxy SIC), se espacia a 5 minutos para no agotar la cuota.
+ */
+export function getAutoRefreshIntervalMs(marketSettings = {}) {
+  const hasProxy = Boolean(normalizeProxyBaseUrl(marketSettings?.sicProxyUrl));
+  const hasTwelveData = Boolean(String(marketSettings?.twelveDataKey || '').trim());
+  return !hasProxy && hasTwelveData ? 5 * 60 * 1000 : 60 * 1000;
+}
+
 export async function refreshAllMarketData(investments = [], marketQuotes = {}, marketSettings = {}) {
   const updatedQuotes = { ...marketQuotes };
   const updatedSettings = { ...marketSettings };
