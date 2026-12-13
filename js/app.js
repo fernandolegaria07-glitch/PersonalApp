@@ -44,6 +44,7 @@ import {
   computePortfolioSummary,
   getGbmAvailableBalance,
   refreshAllMarketData,
+  getAutoRefreshIntervalMs,
   refreshMarketHistory,
   recordPortfolioSnapshot,
   fetchUsdMxnRate,
@@ -386,6 +387,7 @@ function navigateToTab(tab) {
     maybeAutoRefreshFx();
     maybeAutoRefreshMarketAndAlerts(false);
   }
+  syncMarketAutoRefresh();
 }
 
 async function maybeAutoRefreshFx() {
@@ -442,13 +444,16 @@ function checkAndNotifyPriceAlerts(notifyUser = true) {
   return triggeredActive;
 }
 
+/** Devuelve true si volvió a dibujar la pantalla con precios nuevos. */
 async function maybeAutoRefreshMarketAndAlerts(silent = true) {
-  if (ui.invRefreshing) return;
-  if (!appState.investments || appState.investments.length === 0) return;
-  const twoMins = 2 * 60 * 1000;
-  if (Date.now() - (ui.invLastAutoRefresh || 0) < twoMins) {
+  if (ui.invRefreshing) return false;
+  if (!appState.investments || appState.investments.length === 0) return false;
+  // Evita repetir la descarga al cambiar de pestaña muchas veces seguidas;
+  // es un poco menor que el intervalo automático para que el temporizador no se la salte.
+  const minGap = getAutoRefreshIntervalMs(appState.marketSettings) - 5000;
+  if (Date.now() - (ui.invLastAutoRefresh || 0) < minGap) {
     checkAndNotifyPriceAlerts(!silent);
-    return;
+    return false;
   }
   ui.invLastAutoRefresh = Date.now();
   try {
@@ -463,10 +468,43 @@ async function maybeAutoRefreshMarketAndAlerts(silent = true) {
     recordPortfolioSnapshot(appState);
     saveState(appState);
     checkAndNotifyPriceAlerts(true);
-    if (ui.tab === 'inversiones' || ui.tab === 'resumen') render();
+    if (ui.tab === 'inversiones' || ui.tab === 'resumen') {
+      render();
+      return true;
+    }
   } catch {
     // Silencioso si está offline
   }
+  return false;
+}
+
+/* ---------- Precios automáticos mientras la pestaña Inversiones está a la vista ---------- */
+let marketAutoTimer = null;
+
+function shouldAutoRefreshMarket() {
+  return (
+    ui.tab === 'inversiones' &&
+    document.visibilityState === 'visible' &&
+    (appState.investments || []).length > 0
+  );
+}
+
+/** Arranca o detiene el temporizador según la pestaña y si la app está en pantalla. */
+function syncMarketAutoRefresh() {
+  if (!shouldAutoRefreshMarket()) {
+    clearTimeout(marketAutoTimer);
+    marketAutoTimer = null;
+    return;
+  }
+  if (marketAutoTimer) return;
+  marketAutoTimer = setTimeout(async () => {
+    marketAutoTimer = null;
+    if (!shouldAutoRefreshMarket()) return;
+    const redrawn = navigator.onLine !== false && (await maybeAutoRefreshMarketAndAlerts(true));
+    // Sin conexión o sin cambios: se vuelve a dibujar igual para que "hace X min" avance
+    if (!redrawn && shouldAutoRefreshMarket() && !ui.invRefreshing) render();
+    syncMarketAutoRefresh();
+  }, getAutoRefreshIntervalMs(appState.marketSettings));
 }
 
 function bindGlobalEvents() {
@@ -474,6 +512,11 @@ function bindGlobalEvents() {
   // (en iPhone, cambiar de app dispara "visibilitychange"; cerrar la PWA dispara "pagehide").
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') flushPendingSave();
+    // Al volver a la app con Inversiones abierta: precios al momento y se reanuda el temporizador
+    if (document.visibilityState === 'visible' && shouldAutoRefreshMarket()) {
+      maybeAutoRefreshMarketAndAlerts(true);
+    }
+    syncMarketAutoRefresh();
   });
   window.addEventListener('pagehide', () => {
     flushPendingSave();
@@ -654,7 +697,10 @@ function getViewsContext() {
 // Cada dibujado usa un caché temporal: el portafolio, Cuentas T y la proyección se calculan una sola vez
 // aunque varias partes de la pantalla los pidan (ver derived-cache.js).
 function render() {
-  return withDerivedCache(renderUncached);
+  const out = withDerivedCache(renderUncached);
+  // Ej.: al agregar la primera inversión ya estando en la pestaña, el temporizador arranca aquí
+  syncMarketAutoRefresh();
+  return out;
 }
 
 /** "Olvidé mi PIN": borra los datos de este teléfono (sin PIN) y recarga para restaurar un respaldo. */

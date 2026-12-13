@@ -31,6 +31,7 @@ import {
   recordPortfolioSnapshot,
   buildPortfolioChartSeries,
   evaluatePriceAlerts,
+  describeQuoteAge,
 } from './investments.js';
 
 /* ---------- lo que comparte app.js (se asigna en initInvestmentsView) ---------- */
@@ -828,12 +829,18 @@ export function renderHoldingCardHTML(h) {
     ? ` (${formatMoneyByCurrency(h.quoteOriginalPrice, h.quoteOriginalCurrency)} → ${h.currency})`
     : '';
 
+  // Antigüedad del precio: "En vivo" solo si se descargó hace unos minutos;
+  // si no, se muestra cuándo se actualizó para no confundir un precio viejo con uno actual.
+  const quoteAge = describeQuoteAge(h.quoteUpdatedAt);
+  const ageNote = quoteAge.text ? ` · <span class="quote-age">${quoteAge.text}</span>` : '';
   const sourceLabel = isFixed
     ? `Tasa anual ${h.annualRate}%`
     : h.priceSource === 'live'
-      ? `<span class="live-dot"></span>En vivo${convertedNote}`
+      ? (quoteAge.fresh
+        ? `<span class="live-dot"></span>En vivo${convertedNote}${ageNote}`
+        : `Último precio${convertedNote}${ageNote}`)
       : h.priceSource === 'manual'
-        ? 'Precio manual'
+        ? `Precio manual${ageNote}`
         : 'Precio de compra';
 
   return `
