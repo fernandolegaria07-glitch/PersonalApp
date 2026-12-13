@@ -19,6 +19,7 @@ import {
   processYieldAccounts,
 } from './yield-accounts.js';
 import { compareYieldOptions, buildOffer } from './yield-compare.js';
+import { renderIsrView } from './views-tax.js';
 
 /**
  * Guarda y vuelve a dibujar. Antes registra los meses ya terminados: así una cuenta con fecha de inicio
@@ -29,7 +30,7 @@ function commit(ctx, message) {
   ctx.persistAndRender(res.count > 0 ? `${message} · 🌱 +${formatCurrency(res.total)} de meses anteriores` : message);
 }
 
-const NON_CONVERTIBLE = new Set(['acc_inversiones', 'acc_gbm_cash', 'acc_por_cobrar']);
+const NON_CONVERTIBLE = new Set(['acc_inversiones', 'acc_gbm_cash', 'acc_por_cobrar', 'acc_isr_favor']);
 
 function pct(n) {
   return `${(Math.round((Number(n) || 0) * 100) / 100).toLocaleString('es-MX', { maximumFractionDigits: 2 })}%`;
@@ -89,6 +90,10 @@ export function renderRendimientosView(ctx) {
 
   if (ui.yieldSubTab === 'comparar' && accounts.length > 0) {
     renderComparadorView(ctx);
+    return;
+  }
+  if (ui.yieldSubTab === 'isr' && accounts.length > 0) {
+    renderIsrView(ctx, { tabsHTML: renderYieldTabsHTML(ui), bindTabs: () => bindYieldTabs(ctx), commit });
     return;
   }
 
@@ -701,11 +706,12 @@ function openYieldRatesModal(ctx, account) {
    COMPARADOR (PASO 6)
    ========================================================= */
 function renderYieldTabsHTML(ui) {
-  const tab = ui.yieldSubTab === 'comparar' ? 'comparar' : 'cuentas';
+  const tab = ['comparar', 'isr'].includes(ui.yieldSubTab) ? ui.yieldSubTab : 'cuentas';
   return `
     <div class="segmented">
       <button class="seg-btn ${tab === 'cuentas' ? 'active' : ''}" data-ytab="cuentas" type="button">🌱 Mis cuentas</button>
-      <button class="seg-btn ${tab === 'comparar' ? 'active' : ''}" data-ytab="comparar" type="button">⚖️ Comparador</button>
+      <button class="seg-btn ${tab === 'comparar' ? 'active' : ''}" data-ytab="comparar" type="button">⚖️ Comparar</button>
+      <button class="seg-btn ${tab === 'isr' ? 'active' : ''}" data-ytab="isr" type="button">🧾 ISR</button>
     </div>
   `;
 }

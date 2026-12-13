@@ -114,8 +114,8 @@ export function getMonthlyPace(accountId, transactions = [], todayISO = getToday
   const from = addDaysISO(todayISO, -PACE_DAYS);
   let net = 0;
   for (const tx of transactions) {
-    // Ni rendimientos ni el dinero que ya tenías (saldo inicial) cuentan como "ritmo"
-    if (tx.yieldAccrual || tx.kind === 'saldo_inicial') continue;
+    // Ni rendimientos, ni retenciones de ISR, ni el dinero que ya tenías (saldo inicial) cuentan como "ritmo"
+    if (tx.yieldAccrual || tx.isrRetention || tx.kind === 'saldo_inicial') continue;
     const d = String(tx.date || '');
     if (d <= from || d > todayISO) continue;
     for (const l of getTransactionLines(tx)) {
