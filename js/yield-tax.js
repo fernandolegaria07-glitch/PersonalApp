@@ -11,7 +11,7 @@
  *
  * Es una ESTIMACIÓN: la cifra oficial está en la constancia de retenciones que te da cada institución.
  */
-import { round2, getTodayISO, addDaysISO, getNextAccountCode } from './accounting.js';
+import { round2, getTodayISO, addDaysISO, getNextAccountCode, getFullHistoryTransactions } from './accounting.js';
 import { isYieldAccount, getYieldAccountSummary, buildBalanceLookup } from './yield-accounts.js';
 
 /** % anual sobre el capital (Ley de Ingresos de la Federación de cada año). */
@@ -106,7 +106,8 @@ export function computeYieldTax(state, year, todayISO = getTodayISO()) {
   const yearEnd = `${y}-12-31`;
   if (todayISO < yearStart) return null;
   const accounts = (state.accounts || []).filter(isYieldAccount);
-  const transactions = state.transactions || [];
+  // Todo el año, también lo archivado en cierres de periodo (antes daba $0 después de un cierre)
+  const transactions = getFullHistoryTransactions(state);
   const retention = getRetentionRate(y);
   const uma = getUmaAnnual(y);
   const inflation = getInflation(state.yieldTax, y);
@@ -212,7 +213,7 @@ export function buildRetentionTransaction(state, accountId, amount, dateISO = ge
   const account = state.accounts.find((a) => a.id === accountId);
   if (!isYieldAccount(account)) throw new Error('Elige una cuenta que rinde.');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dateISO))) throw new Error('Revisa la fecha.');
-  const balance = buildBalanceLookup(accountId, state.transactions)(dateISO);
+  const balance = buildBalanceLookup(accountId, getFullHistoryTransactions(state))(dateISO);
   if (value > round2(balance + 0.001)) {
     throw new Error(`La retención no puede ser mayor al saldo de ${account.name} ese día.`);
   }

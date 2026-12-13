@@ -1,7 +1,7 @@
 /**
  * Pestaña "🧾 ISR" dentro de Cuentas que rinden (paso 9). La lógica vive en yield-tax.js.
  */
-import { round2, formatCurrency, getTodayISO } from './accounting.js';
+import { round2, formatCurrency, getTodayISO, getFullHistoryTransactions } from './accounting.js';
 import {
   computeYieldTax,
   getTaxYears,
@@ -34,7 +34,7 @@ export function renderIsrView(ctx, { tabsHTML, bindTabs, commit }) {
   if (!years.includes(ui.isrYear)) ui.isrYear = years[0];
   const year = ui.isrYear;
   const r = computeYieldTax(appState, year, today);
-  const recorded = getRecordedRetentions(appState.transactions, year);
+  const recorded = getRecordedRetentions(getFullHistoryTransactions(appState), year);
   const recordedTotal = round2([...recorded.values()].reduce((s, v) => s + v, 0));
 
   const notes = [];

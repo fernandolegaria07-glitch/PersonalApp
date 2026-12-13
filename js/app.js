@@ -2698,8 +2698,18 @@ function openTransactionModal(existingTx = null, defaultKind = 'gasto', prefill 
         alert(`Este asiento es la venta de ${linkedSale.ticker} y no se puede borrar aquí: tu portafolio y tus Cuentas T quedarían descuadrados.`);
         return;
       }
-      if (!confirm('¿Eliminar este asiento? Se quitará también de tus Cuentas T.')) return;
+      const quota = existingTx.amortizationPayment;
+      const quotaPlan = quota ? (appState.amortizationPlans || []).find((p) => p.id === quota.planId) : null;
+      const quotaNote = quotaPlan ? `\n\nLa cuota ${quota.number} de "${quotaPlan.name}" volverá a quedar pendiente.` : '';
+      if (!confirm(`¿Eliminar este asiento? Se quitará también de tus Cuentas T.${quotaNote}`)) return;
       appState.transactions = appState.transactions.filter((t) => t.id !== existingTx.id);
+      // Pago de una cuota de amortización: sin asiento, la cuota ya no está pagada
+      if (quotaPlan && quotaPlan.paidTxIds?.[quota.number] === existingTx.id) {
+        quotaPlan.paidInstallments = (quotaPlan.paidInstallments || []).filter((n) => n !== quota.number);
+        const links = { ...quotaPlan.paidTxIds };
+        delete links[quota.number];
+        quotaPlan.paidTxIds = links;
+      }
       closeModal();
       persistAndRender('Asiento eliminado');
     });

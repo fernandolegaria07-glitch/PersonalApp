@@ -27,6 +27,8 @@ import {
   computeBudgetsStatus,
   getExpenseBudgetImpact,
   buildAmortizationSchedule,
+  buildInstallmentPaymentTx,
+  setInstallmentPaid,
   computeMonthlyAmortizationProjection,
   computeMonthlyCashFlowCalendar,
   generateAlertICS,
@@ -1213,7 +1215,7 @@ function renderPlanesSubView(container, ctx) {
                 <div class="list-stack gap-6">
                   ${m.items.map((it) => `
                     <div class="quota-row ${it.paid ? 'paid' : ''}">
-                      <button class="task-check ${it.paid ? 'checked' : ''}" data-toggle-quota="${it.planId}::${it.number}" type="button" aria-label="Marcar cuota pagada">
+                      <button class="task-check ${it.paid ? 'checked' : ''}" data-toggle-quota="${it.planId}::${it.number}" type="button" aria-label="${it.paid ? 'Desmarcar' : 'Pagar'} cuota ${it.number} de ${escapeHTML(it.planName)}">
                         ${it.paid ? '✓' : ''}
                       </button>
                       <div class="flex-1 minw-0">
@@ -1275,11 +1277,17 @@ function renderPlanesSubView(container, ctx) {
       const num = Number(numStr);
       const plan = appState.amortizationPlans.find((p) => p.id === planId);
       if (!plan) return;
-      const set = new Set(plan.paidInstallments || []);
-      if (set.has(num)) set.delete(num);
-      else set.add(num);
-      plan.paidInstallments = [...set];
-      ctx.persistAndRender(set.has(num) ? `Cuota #${num} marcada como pagada` : `Cuota #${num} marcada pendiente`);
+      if (!(plan.paidInstallments || []).includes(num)) {
+        openInstallmentPaymentModal(ctx, plan, num);
+        return;
+      }
+      // Desmarcar: el asiento del pago (si la app lo creó y sigue vivo) se va con ella
+      const txId = plan.paidTxIds?.[num];
+      const tx = txId ? appState.transactions.find((t) => t.id === txId) : null;
+      if (tx && !confirm(`Se quitará también el asiento del pago (${formatCurrency(tx.amount)}) de tus Cuentas T. ¿Marcar la cuota #${num} como pendiente?`)) return;
+      if (tx) appState.transactions = appState.transactions.filter((t) => t.id !== txId);
+      setInstallmentPaid(plan, num, false);
+      ctx.persistAndRender(`Cuota #${num} marcada pendiente`);
     });
   });
 
@@ -1343,6 +1351,73 @@ function openPlanScheduleModal(ctx, plan) {
 }
 
 /* CU-26, CU-27, CU-28, CU-29: Modal crear/editar plan de amortización */
+/** Pagar una cuota: registra el asiento (capital al pasivo, intereses a gasto) y la marca pagada. */
+function openInstallmentPaymentModal(ctx, plan, number) {
+  const { appState, els, escapeHTML } = ctx;
+  const sched = buildAmortizationSchedule(plan);
+  const inst = sched.installments.find((i) => i.number === number);
+  if (!inst) return;
+  const { tAccounts } = buildTAccounts(appState.transactions, appState.accounts, 'all');
+  const balanceOf = new Map(tAccounts.map((t) => [t.account.id, t.balanceSigned]));
+  const payFrom = sortAccountsByCode(appState.accounts).filter((a) => a.type === 'activo' && a.id !== 'acc_inversiones');
+  const preferred = ['acc_banco', 'acc_efectivo'].find((id) => payFrom.some((a) => a.id === id));
+  const richest = [...payFrom].sort((a, b) => (balanceOf.get(b.id) || 0) - (balanceOf.get(a.id) || 0))[0];
+  const defaultFrom = (balanceOf.get(preferred) || 0) >= inst.payment ? preferred : richest?.id || preferred;
+  const today = getTodayISO();
+
+  ctx.openModal();
+  els.modalSheet.innerHTML = `
+    <div class="sheet-handle"></div>
+    <div class="sheet-header">
+      <h2 class="sheet-title">💳 Pagar cuota ${inst.number}/${sched.installments.length}</h2>
+      <button class="sheet-close" id="close-modal" type="button" aria-label="Cerrar">✕</button>
+    </div>
+    <div class="fs-13 c-secondary mb-12">${escapeHTML(plan.name || 'Plan de pago')} · vence ${ctx.formatDateShort(inst.dueDate)}</div>
+    <div class="bg-surface-2 border-1 rounded-12 p-10 mb-12 fs-13">
+      <div class="d-flex justify-between"><span>Capital (baja tu deuda)</span><strong class="num">${formatCurrency(inst.principal)}</strong></div>
+      ${inst.interest > 0 ? `<div class="d-flex justify-between"><span>Intereses (gasto)</span><strong class="num">${formatCurrency(inst.interest)}</strong></div>` : ''}
+      <div class="d-flex justify-between mt-4"><span class="fw-750">Total</span><strong class="num">${formatCurrency(inst.payment)}</strong></div>
+    </div>
+    <form id="quota-pay-form" autocomplete="off">
+      <div class="form-group">
+        <label class="form-label" for="qp-from">Pagado desde</label>
+        <select id="qp-from" class="select">
+          ${payFrom.map((a) => `<option value="${escapeHTML(a.id)}" ${a.id === defaultFrom ? 'selected' : ''}>${escapeHTML(accLabel(a))} (${formatCurrency(balanceOf.get(a.id) || 0)})</option>`).join('')}
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="qp-date">Fecha del pago</label>
+        <input id="qp-date" class="input" type="date" required value="${today}" />
+      </div>
+      <p id="qp-error" class="text-red fs-12_5 m-0-0-8" role="alert"></p>
+      <button class="btn btn-primary" type="submit">Registrar pago</button>
+      <button id="qp-only-mark" class="btn btn-secondary mt-8" type="button">Solo marcarla (ya registré el pago)</button>
+    </form>
+  `;
+  document.getElementById('close-modal').addEventListener('click', ctx.closeModal);
+  document.getElementById('qp-only-mark').addEventListener('click', () => {
+    setInstallmentPaid(plan, number, true);
+    ctx.closeModal();
+    ctx.persistAndRender(`Cuota #${number} marcada como pagada (sin asiento)`);
+  });
+  document.getElementById('quota-pay-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    try {
+      const tx = buildInstallmentPaymentTx(appState, plan, { ...inst, total: sched.installments.length }, {
+        fromAccountId: document.getElementById('qp-from').value,
+        dateISO: document.getElementById('qp-date').value,
+      });
+      appState.transactions.push(tx);
+      setInstallmentPaid(plan, number, true, tx.id);
+      appState.alerts = (appState.alerts || []).filter((a) => !(a.planId === plan.id && a.id === `al_${plan.id}_${number}`));
+      ctx.closeModal();
+      ctx.persistAndRender(`Cuota #${number} pagada · ${formatCurrency(tx.amount)}`);
+    } catch (err) {
+      document.getElementById('qp-error').textContent = err.message;
+    }
+  });
+}
+
 function openAmortizationPlanModal(ctx, existing) {
   const { appState, els, escapeHTML } = ctx;
   const isEdit = Boolean(existing);
@@ -1543,6 +1618,7 @@ function openAmortizationPlanModal(ctx, existing) {
         startDate: startDateVal,
         reminderDays: mode === 'meses' ? reminderDaysVal : 0,
         paidInstallments: existing?.paidInstallments || [],
+        paidTxIds: existing?.paidTxIds || {},
       };
 
       if (isEdit) {

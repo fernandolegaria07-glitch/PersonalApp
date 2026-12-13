@@ -168,3 +168,68 @@ test('ajustes guardados se limpian (normalizeYieldTax / sanitizeState)', async (
   assert.deepEqual(getInitialState().yieldTax, { inflation: {}, marginalRate: null });
   assert.equal(sanitizeState({ yieldTax: { marginalRate: 30 } }).yieldTax.marginalRate, 30);
 });
+
+/* ---------- Después de un cierre de periodo (QA diciembre 2026: daba $0) ---------- */
+
+async function closePeriod(state, label) {
+  const { executePeriodClose } = await import('../js/accounting.js');
+  const res = executePeriodClose(state, label);
+  return {
+    ...state,
+    accounts: res.accounts,
+    closedPeriods: [res.closedPeriodRecord, ...(state.closedPeriods || [])],
+    transactions: res.newPeriodTransactions,
+  };
+}
+
+function midYearInterest(id, accId, amount, month) {
+  const to = `2026-${month}-28`;
+  return { id, date: to, amount, yieldAccrual: { accountId: accId, from: `2026-${month}-01`, to, type: 'mensual' }, lines: [
+    { accountId: accId, side: 'debit', amount },
+    { accountId: 'acc_rendimientos', side: 'credit', amount },
+  ] };
+}
+
+test('el ISR del año no cambia al cerrar el periodo (ni con dos cierres)', async () => {
+  const { getFullHistoryTransactions } = await import('../js/accounting.js');
+  const base = makeState([yieldAcc('a1', 'CETES Directo')], [
+    opening('o', 'a1', 100000),
+    midYearInterest('i1', 'a1', 800, '03'),
+    midYearInterest('i2', 'a1', 820, '06'),
+  ]);
+  base.transactions.push(buildRetentionTransaction(base, 'a1', 450, '2026-06-30'));
+  // Lo mismo, sin cierres: es la referencia
+  const reference = structuredClone(base);
+  const check = (st) => {
+    const ref = computeYieldTax(reference, 2026, AFTER_2026);
+    const got = computeYieldTax(st, 2026, AFTER_2026);
+    for (const k of ['nominal', 'inflationAdj', 'real', 'retained', 'taxable']) assert.equal(got[k], ref[k], k);
+    assert.equal(got.rows[0].avgBalance, ref.rows[0].avgBalance, 'saldo promedio');
+    assert.equal(getRecordedRetentions(getFullHistoryTransactions(st), 2026).get('a1'), 450);
+  };
+
+  const closed1 = await closePeriod(base, 'Primer semestre');
+  check(closed1);
+  assert.equal(computeYieldTax(closed1, 2026, AFTER_2026).nominal, 1620, 'antes del arreglo daba $0');
+
+  const sept = midYearInterest('i3', 'a1', 830, '09');
+  closed1.transactions.push(sept);
+  reference.transactions.push(structuredClone(sept));
+  const closed2 = await closePeriod(closed1, 'Tercer trimestre');
+  check(closed2);
+  assert.equal(computeYieldTax(closed2, 2026, AFTER_2026).nominal, 2450);
+});
+
+test('historial completo: sin asientos de apertura repetidos y con los mismos saldos de hoy', async () => {
+  const { getFullHistoryTransactions, isPeriodOpeningTx, buildTAccounts } = await import('../js/accounting.js');
+  const base = makeState([yieldAcc('a1', 'DiDi')], [opening('o', 'a1', 50000), midYearInterest('i1', 'a1', 400, '04')]);
+  assert.equal(getFullHistoryTransactions(base), base.transactions, 'sin cierres es la misma lista');
+
+  const closed = await closePeriod(base, 'Cierre');
+  assert.ok(closed.transactions.some(isPeriodOpeningTx));
+  const full = getFullHistoryTransactions(closed);
+  assert.equal(full.some(isPeriodOpeningTx), false);
+  const bal = (txs) => buildTAccounts(txs, closed.accounts, 'all').tAccounts.find((t) => t.account.id === 'a1').balanceSigned;
+  assert.equal(bal(full), bal(closed.transactions));
+  assert.equal(bal(full), 50400);
+});
