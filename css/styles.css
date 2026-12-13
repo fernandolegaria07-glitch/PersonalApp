@@ -2955,3 +2955,88 @@ button, input, select, textarea {
   line-height: 1.45;
   margin: 0 0 10px;
 }
+
+/* =========================================================
+   PASO 8: PANTALLA DE BLOQUEO CON PIN
+   ========================================================= */
+.lock-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: max(24px, env(safe-area-inset-top)) 20px max(24px, env(safe-area-inset-bottom));
+  background: linear-gradient(160deg, #0b1120 0%, #111c35 60%, #0b1120 100%);
+  color: #f8fafc;
+}
+.lock-screen.hidden { display: none; }
+body.is-locked { overflow: hidden; }
+body.is-locked .app-shell,
+body.is-locked .tab-bar,
+body.is-locked .fab { visibility: hidden; }
+
+.lock-card {
+  width: 100%;
+  max-width: 340px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+.lock-brand { font-size: 15px; font-weight: 750; opacity: 0.85; letter-spacing: 0.02em; }
+.lock-title { font-size: 21px; font-weight: 780; }
+.lock-text { font-size: 13.5px; line-height: 1.5; color: rgba(248, 250, 252, 0.8); margin: 0; text-align: center; }
+.lock-dots { display: flex; gap: 14px; min-height: 16px; }
+.lock-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid rgba(248, 250, 252, 0.7);
+}
+.lock-dot.filled { background: #f8fafc; border-color: #f8fafc; }
+.lock-msg { min-height: 18px; font-size: 13px; color: rgba(248, 250, 252, 0.75); text-align: center; }
+.lock-msg.is-error { color: #fca5a5; font-weight: 650; }
+.lock-pad {
+  display: grid;
+  grid-template-columns: repeat(3, 76px);
+  gap: 14px 22px;
+  margin-top: 6px;
+}
+.lock-key {
+  width: 76px;
+  height: 76px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(255, 255, 255, 0.12);
+  color: #f8fafc;
+  font-size: 28px;
+  font-weight: 600;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.lock-key:active:not(:disabled) { background: rgba(255, 255, 255, 0.28); }
+.lock-key:disabled { opacity: 0.35; cursor: default; }
+.lock-key:focus-visible { outline: 3px solid #38bdf8; outline-offset: 2px; }
+.lock-key-text { font-size: 16px; font-weight: 700; background: transparent; }
+.lock-key-ok:not(:disabled) { background: #0ea5e9; }
+.lock-forgot {
+  margin-top: 4px;
+  border: none;
+  background: none;
+  color: #7dd3fc;
+  font-size: 13.5px;
+  font-weight: 650;
+  cursor: pointer;
+  padding: 8px;
+}
+.lock-card .input { text-align: center; letter-spacing: 0.15em; }
+.lock-card.shake { animation: lock-shake 0.35s; }
+@keyframes lock-shake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-10px); }
+  75% { transform: translateX(10px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lock-card.shake { animation: none; }
+}

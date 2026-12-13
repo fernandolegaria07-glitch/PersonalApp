@@ -425,6 +425,7 @@ export function writeStateToDatabase(db, state) {
     stmtSet.run(['theme', JSON.stringify(state.theme || 'auto')]);
     stmtSet.run(['simpleMode', JSON.stringify(state.simpleMode === true)]);
     stmtSet.run(['yieldOffers', JSON.stringify(Array.isArray(state.yieldOffers) ? state.yieldOffers : [])]);
+    if (state.security) stmtSet.run(['security', JSON.stringify(state.security)]);
     stmtSet.run(['marketSettings', JSON.stringify(state.marketSettings || {})]);
     stmtSet.free();
 
@@ -1013,6 +1014,7 @@ export function readStateFromDatabase(db) {
     theme: settingsMap.theme || 'auto',
     simpleMode: settingsMap.simpleMode === true,
     yieldOffers: Array.isArray(settingsMap.yieldOffers) ? settingsMap.yieldOffers : [],
+    security: settingsMap.security || null,
     marketSettings: settingsMap.marketSettings || {},
     accounts,
     transactions,
@@ -1080,6 +1082,22 @@ export function exportActiveSQLiteBytes(state = null) {
     writeStateToDatabase(activeDb, state);
   }
   return activeDb.export();
+}
+
+/**
+ * Copia de la base para respaldo SIN la configuración de seguridad del teléfono (PIN, intentos).
+ * Se hace sobre una copia temporal para no tocar la base activa.
+ */
+export async function exportBackupSQLiteBytes(state) {
+  const bytes = exportActiveSQLiteBytes(state);
+  const SQL = await getSqlModule();
+  const copy = new SQL.Database(bytes);
+  try {
+    copy.run("DELETE FROM app_settings WHERE key = 'security'");
+    return copy.export();
+  } finally {
+    copy.close();
+  }
 }
 
 export async function parseSQLiteBackupBytes(uint8Array) {
