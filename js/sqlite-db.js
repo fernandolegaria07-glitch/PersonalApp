@@ -424,6 +424,7 @@ export function writeStateToDatabase(db, state) {
     stmtSet.run(['version', JSON.stringify(state.version ?? 3)]);
     stmtSet.run(['theme', JSON.stringify(state.theme || 'auto')]);
     stmtSet.run(['simpleMode', JSON.stringify(state.simpleMode === true)]);
+    stmtSet.run(['yieldOffers', JSON.stringify(Array.isArray(state.yieldOffers) ? state.yieldOffers : [])]);
     stmtSet.run(['marketSettings', JSON.stringify(state.marketSettings || {})]);
     stmtSet.free();
 
@@ -1011,6 +1012,7 @@ export function readStateFromDatabase(db) {
     version: settingsMap.version ?? 3,
     theme: settingsMap.theme || 'auto',
     simpleMode: settingsMap.simpleMode === true,
+    yieldOffers: Array.isArray(settingsMap.yieldOffers) ? settingsMap.yieldOffers : [],
     marketSettings: settingsMap.marketSettings || {},
     accounts,
     transactions,
