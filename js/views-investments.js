@@ -26,6 +26,8 @@ import {
   getGbmAvailableBalance,
   getAccountBalanceFromLedger,
   executeInvestmentSale,
+  canUndoInvestmentSale,
+  undoInvestmentSale,
   refreshAllMarketData,
   refreshMarketHistory,
   applyMarketRefresh,
@@ -33,6 +35,7 @@ import {
   buildPortfolioChartSeries,
   evaluatePriceAlerts,
   describeQuoteAge,
+  getMarketSession,
 } from './investments.js';
 
 /* ---------- lo que comparte app.js (se asigna en initInvestmentsView) ---------- */
@@ -789,7 +792,10 @@ export function renderInvPortfolioHTML(portfolio, hasEquityApi) {
                   <span>Bruto: ${formatCurrency(s.grossProceedsMXN)}${fees > 0 ? ` · Imp/Com: -${formatCurrency(fees)}` : ''}</span>
                   <span>Entró: <strong class="num">${formatCurrency(s.netProceedsMXN)}</strong> → ${escapeHTML(destAcc?.name || 'Cuenta')}</span>
                 </div>
-                <div class="fs-11 c-muted">${formatDateShort(s.date)} · ${s.quantitySold} tít. vendidos</div>
+                <div class="fs-11 c-muted d-flex justify-between items-center gap-8">
+                  <span>${formatDateShort(s.date)} · ${s.quantitySold} tít. vendidos</span>
+                  ${canUndoInvestmentSale(appState, s.id).ok ? `<button class="link-btn fs-12 p-1-4" data-undo-sale="${escapeHTML(s.id)}" type="button" aria-label="Deshacer la venta de ${escapeHTML(s.ticker)}">↩︎ Deshacer</button>` : ''}
+                </div>
               </div>
             `;
           }).join('')}
@@ -850,13 +856,17 @@ export function renderHoldingCardHTML(h) {
   // Antigüedad del precio: "En vivo" solo si se descargó hace unos minutos;
   // si no, se muestra cuándo se actualizó para no confundir un precio viejo con uno actual.
   const quoteAge = describeQuoteAge(h.quoteUpdatedAt);
+  // Fuera de horario el precio recién descargado es el cierre, no "en vivo"
+  const session = getMarketSession(h.assetType, h.currency);
   const ageNote = quoteAge.text ? ` · <span class="quote-age">${quoteAge.text}</span>` : '';
   const sourceLabel = isFixed
     ? `Tasa anual ${h.annualRate}%`
     : h.priceSource === 'live'
-      ? (quoteAge.fresh
+      ? (quoteAge.fresh && session.open
         ? `<span class="live-dot"></span>En vivo${convertedNote}${ageNote}`
-        : `Último precio${convertedNote}${ageNote}`)
+        : quoteAge.fresh
+          ? `Al cierre · ${session.market || 'mercado'} cerrado${convertedNote}${ageNote}`
+          : `Último precio${convertedNote}${ageNote}`)
       : h.priceSource === 'manual'
         ? `Precio manual${ageNote}`
         : 'Precio de compra';
@@ -1227,6 +1237,30 @@ export function bindInvPortfolioEvents(portfolio) {
     } else {
       showToast('Permiso de notificaciones no concedido');
     }
+  });
+
+  els.main.querySelectorAll('[data-undo-sale]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const sale = (appState.investmentSales || []).find((x) => x.id === btn.dataset.undoSale);
+      if (!sale) return;
+      const check = canUndoInvestmentSale(appState, sale.id);
+      if (!check.ok) {
+        alert(check.reason);
+        return;
+      }
+      const msg = `¿Deshacer la venta de ${sale.quantitySold} ${sale.ticker} del ${formatDateShort(sale.date)}?\n\n`
+        + `Los títulos regresan a tu portafolio con su costo original y se quita el asiento de la venta `
+        + `(${formatCurrency(sale.netProceedsMXN)} salen de ${getAccount(sale.destinationAccountId)?.name || 'la cuenta destino'}).`;
+      if (!confirm(msg)) return;
+      try {
+        const res = undoInvestmentSale(appState, sale.id);
+        persistAndRender(res.ledger === 'reversed'
+          ? `Venta de ${sale.ticker} deshecha · asiento inverso con fecha de hoy (el original está en un periodo cerrado)`
+          : `Venta de ${sale.ticker} deshecha`);
+      } catch (err) {
+        alert(err.message || 'No se pudo deshacer la venta');
+      }
+    });
   });
 
   els.main.querySelectorAll('[data-dismiss-palert]').forEach((btn) => {

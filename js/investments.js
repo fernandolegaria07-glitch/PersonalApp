@@ -335,6 +335,11 @@ export function removeLotFromLedger(state, lot, currentUsdMxn) {
 /**
  * Consume lotes FIFO (más antiguo primero) para vender `quantityToSell` de una posición.
  * Devuelve el costo base exacto en MXN (con TC de compra y comisión prorrateada) y los lotes resultantes.
+ *
+ * El costo vendido de un lote parcial es (costo del lote antes − costo del lote que queda), calculados
+ * con la misma función: así 104 Inversiones y el costo del portafolio no se separan ni un centavo
+ * (antes, en USD, el redondeo del monto restante dejaba centavos huérfanos en 104).
+ * `consumed` guarda cada lote tocado antes y después, para poder deshacer la venta.
  */
 export function consumeLotsFIFO(investments = [], holdingKey, quantityToSell, currentUsdMxn) {
   const matching = investments
@@ -344,17 +349,16 @@ export function consumeLotsFIFO(investments = [], holdingKey, quantityToSell, cu
   const soldQtyByLot = new Map();
 
   let remaining = roundQty(quantityToSell);
-  let costBasisMXN = 0;
   for (const lot of matching) {
     if (remaining <= 0) break;
     const lotQty = Number(lot.quantity) || 0;
     const take = Math.min(lotQty, remaining);
-    const ratio = lotQty > 0 ? take / lotQty : 1;
-    costBasisMXN += getLotCostMXN(lot, currentUsdMxn) * ratio;
     soldQtyByLot.set(lot, take);
     remaining = roundQty(remaining - take);
   }
 
+  let costBasisMXN = 0;
+  const consumed = [];
   const updatedLots = [];
   for (const lot of investments) {
     if (!soldQtyByLot.has(lot)) {
@@ -362,19 +366,33 @@ export function consumeLotsFIFO(investments = [], holdingKey, quantityToSell, cu
       continue;
     }
     const lotQty = Number(lot.quantity) || 0;
-    const leftQty = roundQty(lotQty - soldQtyByLot.get(lot));
-    if (leftQty <= 0) continue; // lote vendido por completo
+    const soldQty = soldQtyByLot.get(lot);
+    const leftQty = roundQty(lotQty - soldQty);
+    const costBefore = getLotCostMXN(lot, currentUsdMxn);
+    if (leftQty <= 0) {
+      // lote vendido por completo
+      costBasisMXN += costBefore;
+      consumed.push({ lotId: lot.id || null, soldQty, before: { ...lot }, after: null });
+      continue;
+    }
     const keepRatio = leftQty / lotQty;
     const investedNative = Number(lot.totalInvested) || lotQty * (Number(lot.buyPrice) || 0);
-    updatedLots.push({
+    // En USD se guardan más decimales: 2 decimales en dólares × TC ya son varios centavos en pesos
+    const keptInvested = lot.currency === 'USD'
+      ? Math.round(investedNative * keepRatio * 1e6) / 1e6
+      : round2(investedNative * keepRatio);
+    const kept = {
       ...lot,
       quantity: leftQty,
-      totalInvested: round2(investedNative * keepRatio),
+      totalInvested: keptInvested,
       buyCommissionMXN: round2((Number(lot.buyCommissionMXN) || 0) * keepRatio),
-    });
+    };
+    costBasisMXN += costBefore - getLotCostMXN(kept, currentUsdMxn);
+    consumed.push({ lotId: lot.id || null, soldQty, before: { ...lot }, after: { ...kept } });
+    updatedLots.push(kept);
   }
 
-  return { costBasisMXN: round2(costBasisMXN), updatedLots, totalAvailQty, matchingLots: matching };
+  return { costBasisMXN: round2(costBasisMXN), updatedLots, totalAvailQty, matchingLots: matching, consumed };
 }
 
 export function formatMoneyByCurrency(amount, currency = 'MXN') {
@@ -948,7 +966,7 @@ export function executeInvestmentSale(state, {
   // Reducir lotes FIFO: costo base = monto pagado × TC de compra de cada lote + comisión de compra prorrateada
   const sampleLot = matchingLots[0];
   const lotCurrency = sampleLot.currency === 'USD' ? 'USD' : 'MXN';
-  const { costBasisMXN, updatedLots } = consumeLotsFIFO(investments, holdingKey, qtySell, usdMxn);
+  const { costBasisMXN, updatedLots, consumed } = consumeLotsFIFO(investments, holdingKey, qtySell, usdMxn);
 
   const grossGainLossMXN = round2(grossMXN - costBasisMXN);
   const netGainLossMXN = round2(netProceedsMXN - costBasisMXN);
@@ -1033,6 +1051,9 @@ export function executeInvestmentSale(state, {
     date,
     notes,
     txId: createdTx?.id || null,
+    holdingKey,
+    // Lotes tocados (antes y después) para poder deshacer la venta
+    consumedLots: consumed,
     createdAt: Date.now(),
   };
 
@@ -1044,6 +1065,117 @@ export function executeInvestmentSale(state, {
   }
 
   return { saleRecord, createdTx };
+}
+
+/** ¿Se puede deshacer esta venta? Solo la más reciente de cada activo (las posteriores usaron sus lotes). */
+export function canUndoInvestmentSale(state, saleId) {
+  const sales = state.investmentSales || [];
+  const idx = sales.findIndex((s) => s.id === saleId);
+  if (idx < 0) return { ok: false, reason: 'La venta ya no existe.' };
+  const sale = sales[idx];
+  const key = sale.holdingKey || `${normalizeTicker(sale.ticker)}__${sale.currency === 'USD' ? 'USD' : 'MXN'}__${sale.assetType || 'accion'}`;
+  const later = sales.some((s, i) => i !== idx && (s.createdAt || 0) > (sale.createdAt || 0) &&
+    (s.holdingKey || `${normalizeTicker(s.ticker)}__${s.currency === 'USD' ? 'USD' : 'MXN'}__${s.assetType || 'accion'}`) === key);
+  if (later) return { ok: false, reason: `Primero deshaz la venta más reciente de ${sale.ticker}.` };
+
+  const liveTx = sale.txId ? (state.transactions || []).find((t) => t.id === sale.txId) : null;
+  if (liveTx) {
+    const dest = (state.accounts || []).find((a) => a.id === sale.destinationAccountId);
+    if (dest?.type === 'activo') {
+      const bal = getAccountBalanceFromLedger(dest.id, state.transactions, state.accounts);
+      const net = Number(sale.netProceedsMXN) || 0;
+      if (bal + 0.005 < net) {
+        return { ok: false, reason: `En ${dest.name} quedan ${formatCurrency(bal)} y la venta dejó ${formatCurrency(net)}: ya usaste ese dinero. Regrésalo primero o registra la recompra como una compra nueva.` };
+      }
+    }
+  }
+  return { ok: true, sale, key, liveTx };
+}
+
+/**
+ * Deshace una venta: regresa los títulos a sus lotes (mismo costo y TC de compra) y quita el asiento.
+ * Si el asiento ya quedó archivado en un cierre de periodo, registra uno inverso con fecha de hoy.
+ */
+export function undoInvestmentSale(state, saleId, todayISO = getTodayISO()) {
+  const check = canUndoInvestmentSale(state, saleId);
+  if (!check.ok) throw new Error(check.reason);
+  const { sale, liveTx } = check;
+  const lots = [...(state.investments || [])];
+
+  if (Array.isArray(sale.consumedLots) && sale.consumedLots.length > 0) {
+    for (const c of sale.consumedLots) {
+      const idx = c.lotId ? lots.findIndex((l) => l.id === c.lotId) : -1;
+      if (idx < 0) {
+        // El lote se vendió completo (o se borró después): vuelve tal como estaba
+        lots.push({ ...c.before });
+        continue;
+      }
+      // El lote sigue (quizá editado después): se le suma lo que la venta le quitó
+      const cur = lots[idx];
+      const after = c.after || { quantity: 0, totalInvested: 0, buyCommissionMXN: 0 };
+      const soldInvested = (Number(c.before.totalInvested) || 0) - (Number(after.totalInvested) || 0);
+      const soldComm = (Number(c.before.buyCommissionMXN) || 0) - (Number(after.buyCommissionMXN) || 0);
+      const invested = (Number(cur.totalInvested) || 0) + soldInvested;
+      lots[idx] = {
+        ...cur,
+        quantity: roundQty((Number(cur.quantity) || 0) + (Number(c.soldQty) || 0)),
+        totalInvested: cur.currency === 'USD' ? Math.round(invested * 1e6) / 1e6 : round2(invested),
+        buyCommissionMXN: round2((Number(cur.buyCommissionMXN) || 0) + soldComm),
+      };
+    }
+  } else {
+    // Venta de antes de esta versión: sin detalle de lotes, se rehace uno con el mismo costo total
+    const qty = Number(sale.quantitySold) || 0;
+    const cost = Number(sale.costBasisMXN) || 0;
+    const usd = sale.currency === 'USD';
+    const fx = usd ? (Number(state.marketSettings?.usdMxn) > 0 ? Number(state.marketSettings.usdMxn) : 20) : 1;
+    const invested = usd ? Math.round((cost / fx) * 1e6) / 1e6 : round2(cost);
+    lots.push({
+      id: `inv_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      ticker: sale.ticker,
+      name: sale.name || sale.ticker,
+      assetType: sale.assetType || 'accion',
+      currency: usd ? 'USD' : 'MXN',
+      quantity: roundQty(qty),
+      totalInvested: invested,
+      buyPrice: qty > 0 ? invested / qty : 0,
+      ...(usd ? { fxRate: fx } : {}),
+      buyCommissionMXN: 0,
+      date: sale.date,
+      notes: 'Recuperado al deshacer una venta',
+      createdAt: Date.now(),
+    });
+  }
+
+  let ledger = 'none';
+  if (liveTx) {
+    state.transactions = state.transactions.filter((t) => t.id !== liveTx.id);
+    ledger = 'deleted';
+  } else if (sale.txId) {
+    // Archivado en un cierre de periodo: no se toca lo cerrado, se registra el inverso hoy
+    const archived = (state.closedPeriods || []).flatMap((p) => p?.archivedTransactions || []).find((t) => t.id === sale.txId);
+    if (archived) {
+      const lines = getTransactionLines(archived).map((l) => ({ ...l, side: l.side === 'debit' ? 'credit' : 'debit' }));
+      state.transactions.push({
+        id: `tx_saleundo_${Date.now()}`,
+        kind: 'poliza',
+        date: todayISO,
+        amount: archived.amount,
+        concept: `Venta deshecha ${sale.ticker}`,
+        debitAccountId: archived.creditAccountId,
+        creditAccountId: archived.debitAccountId,
+        lines,
+        reviewStatus: 'pending',
+        notes: `Reversa de "${archived.concept}" (${archived.date}), que está en un periodo cerrado`,
+        createdAt: Date.now(),
+      });
+      ledger = 'reversed';
+    }
+  }
+
+  state.investments = lots;
+  state.investmentSales = (state.investmentSales || []).filter((s) => s.id !== sale.id);
+  return { sale, ledger };
 }
 
 /**
@@ -1328,6 +1460,33 @@ export function describeQuoteAge(updatedAt, now = Date.now()) {
   else if (hours < 24) text = `hace ${hours} h`;
   else text = days === 1 ? 'hace 1 día' : `hace ${days} días`;
   return { text, fresh: diff < LIVE_QUOTE_FRESH_MS };
+}
+
+/** Horario de cada mercado (hora local de la bolsa, lunes a viernes). No contempla días festivos. */
+const MARKET_HOURS = {
+  NY: { timeZone: 'America/New_York', open: 9 * 60 + 30, close: 16 * 60, label: 'Bolsa de NY' },
+  BMV: { timeZone: 'America/Mexico_City', open: 8 * 60 + 30, close: 15 * 60, label: 'BMV' },
+};
+
+function zonedWeekdayMinutes(now, timeZone) {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone, weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).formatToParts(new Date(now));
+  const get = (t) => parts.find((p) => p.type === t)?.value;
+  return { weekday: get('weekday'), minutes: (Number(get('hour')) % 24) * 60 + Number(get('minute')) };
+}
+
+/**
+ * ¿Está abierto el mercado de este activo? Cripto opera 24/7; en USD se usa el horario de Nueva York
+ * y en MXN el de la BMV. Sirve para no decir "En vivo" de un precio que es el cierre de ayer.
+ */
+export function getMarketSession(assetType, currency, now = Date.now()) {
+  if (assetType === 'cripto') return { open: true, market: 'Cripto 24/7' };
+  if (assetType === 'renta_fija') return { open: false, market: null };
+  const m = currency === 'USD' ? MARKET_HOURS.NY : MARKET_HOURS.BMV;
+  const { weekday, minutes } = zonedWeekdayMinutes(now, m.timeZone);
+  const weekend = weekday === 'Sat' || weekday === 'Sun';
+  return { open: !weekend && minutes >= m.open && minutes < m.close, market: m.label };
 }
 
 /**
