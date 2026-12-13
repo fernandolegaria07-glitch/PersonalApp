@@ -2695,7 +2695,7 @@ function openTransactionModal(existingTx = null, defaultKind = 'gasto', prefill 
       }
       const linkedSale = (appState.investmentSales || []).find((s) => s.txId === existingTx.id);
       if (linkedSale) {
-        alert(`Este asiento es la venta de ${linkedSale.ticker} y no se puede borrar aquí: tu portafolio y tus Cuentas T quedarían descuadrados.`);
+        alert(`Este asiento es la venta de ${linkedSale.ticker} y no se puede borrar aquí: tu portafolio y tus Cuentas T quedarían descuadrados.\n\nPara quitarla usa "↩︎ Deshacer" en Inversiones → Ventas realizadas.`);
         return;
       }
       const quota = existingTx.amortizationPayment;
