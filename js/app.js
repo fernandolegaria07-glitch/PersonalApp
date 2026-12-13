@@ -59,18 +59,74 @@ import {
   generateAlertICS,
   triggerTestNotification,
 } from './finance-modules.js';
-import {
-  renderRegistroView,
-  renderPresupuestosView,
-  renderAmortizacionView,
-  renderInformesView,
-  renderProyeccionView,
-  openCashflowItemModal,
-} from './views-extra.js';
-import { renderRendimientosView } from './views-yield.js';
 import { renderMetasView, renderGoalsSummaryHTML } from './views-goals.js';
 import { processYieldAccounts } from './yield-accounts.js';
-import { initInvestmentsView, renderInversiones, openInvestmentModal } from './views-investments.js';
+
+/* =========================================================
+   CARGA DIFERIDA DE SECCIONES
+   Inversiones, Registro/Presupuestos/Amortización/Proyección/Informes y Rendimientos se cargan
+   la primera vez que se necesitan (el Resumen abre sin esperarlas). El service worker ya las
+   guarda para usar sin internet.
+   ========================================================= */
+const LAZY_VIEWS = {
+  extra: () => import('./views-extra.js'),
+  yield: () => import('./views-yield.js'),
+  inv: () => import('./views-investments.js'),
+};
+const TAB_VIEW = {
+  registro: 'extra',
+  presupuestos: 'extra',
+  amortizacion: 'extra',
+  proyeccion: 'extra',
+  informes: 'extra',
+  rendimientos: 'yield',
+  inversiones: 'inv',
+};
+const loadedViews = {};
+const loadingViews = {};
+
+function loadView(key) {
+  if (loadedViews[key]) return Promise.resolve(loadedViews[key]);
+  if (!loadingViews[key]) {
+    loadingViews[key] = LAZY_VIEWS[key]()
+      .then((mod) => {
+        // Inversiones recibe lo que comparte con el resto de la app
+        if (key === 'inv') mod.initInvestmentsView(getInvestmentsDeps());
+        loadedViews[key] = mod;
+        return mod;
+      })
+      .finally(() => {
+        delete loadingViews[key];
+      });
+  }
+  return loadingViews[key];
+}
+
+/** Ejecuta fn(módulo) en cuanto la sección esté cargada (al instante si ya lo está). */
+function withView(key, fn) {
+  const mod = loadedViews[key];
+  if (mod) return fn(mod);
+  return loadView(key)
+    .then(fn)
+    .catch((err) => {
+      console.error(err);
+      showToast('No se pudo abrir esta sección. Revisa tu conexión e inténtalo de nuevo.');
+    });
+}
+
+/** Después de mostrar el Resumen, precarga las secciones en ratos libres para que abran al instante. */
+function preloadViewsWhenIdle() {
+  const idle = window.requestIdleCallback || ((cb) => setTimeout(cb, 1200));
+  const keys = Object.keys(LAZY_VIEWS);
+  const next = () => {
+    const key = keys.shift();
+    if (!key) return;
+    loadView(key)
+      .catch(() => {})
+      .finally(() => idle(next, { timeout: 3000 }));
+  };
+  setTimeout(() => idle(next, { timeout: 3000 }), 1500);
+}
 
 const TASK_CATEGORIES = ['Escuela', 'Finanzas', 'Personal', 'Trabajo', 'Otro'];
 
@@ -151,9 +207,8 @@ let toastTimer = null;
 /* =========================================================
    INIT & SERVICE WORKER
    ========================================================= */
-async function init() {
-  // Inversiones vive en views-investments.js; le pasamos lo que comparte con el resto de la app
-  initInvestmentsView({
+function getInvestmentsDeps() {
+  return {
     appState,
     ui,
     els,
@@ -170,8 +225,10 @@ async function init() {
     render,
     renderDeltaBadge,
     showToast,
-  });
+  };
+}
 
+async function init() {
   bindGlobalEvents();
   registerServiceWorker();
 
@@ -205,6 +262,8 @@ async function init() {
   }
 
   render();
+  // Las demás secciones se cargan en ratos libres, después de mostrar el Resumen
+  preloadViewsWhenIdle();
 
   // Revisión automática de alertas de precio al abrir la app si hay alertas activas
   const hasActivePriceAlerts = (appState.priceAlerts || []).some((a) => a.enabled !== false);
@@ -339,7 +398,7 @@ async function maybeAutoRefreshFx() {
     appState.marketSettings.usdMxnUpdatedAt = Date.now();
     appState.marketSettings.usdMxnSource = fx.source;
     saveState(appState);
-    if (ui.tab === 'inversiones') renderInversiones();
+    if (ui.tab === 'inversiones') render();
   }
 }
 
@@ -453,9 +512,9 @@ function bindGlobalEvents() {
     if (ui.tab === 'tareas') {
       openTaskModal();
     } else if (ui.tab === 'inversiones') {
-      openInvestmentModal();
+      withView('inv', (m) => m.openInvestmentModal());
     } else if (ui.tab === 'proyeccion') {
-      openCashflowItemModal(getViewsContext(), null, ui.projSelectedDate, 'ingreso');
+      withView('extra', (m) => m.openCashflowItemModal(getViewsContext(), null, ui.projSelectedDate, 'ingreso'));
     } else if (ui.tab === 'amortizacion' && ui.amortSubTab === 'notificaciones') {
       openAlertModal(null);
     } else {
@@ -672,16 +731,40 @@ function renderUncached() {
   els.headerTitle.textContent = title;
   els.headerSubtitle.textContent = subtitle;
 
+  const viewKey = TAB_VIEW[ui.tab];
+  if (viewKey && !loadedViews[viewKey]) {
+    // Primera vez que se abre esta sección: se carga y se dibuja en cuanto esté lista
+    const tab = ui.tab;
+    els.main.innerHTML = '<div class="empty-state" role="status" aria-live="polite"><p class="empty-desc">Cargando…</p></div>';
+    loadView(viewKey)
+      .then(() => {
+        if (ui.tab === tab) render();
+      })
+      .catch((err) => {
+        console.error(err);
+        if (ui.tab !== tab) return;
+        els.main.innerHTML = `
+          <div class="empty-state">
+            <h3 class="empty-title">No se pudo abrir esta sección</h3>
+            <p class="empty-desc">Revisa tu conexión e inténtalo de nuevo.</p>
+            <button id="btn-retry-view" class="btn btn-primary btn-sm" type="button">Reintentar</button>
+          </div>`;
+        document.getElementById('btn-retry-view')?.addEventListener('click', render);
+      });
+    return;
+  }
+
   const ctx = getViewsContext();
+  const ex = loadedViews.extra;
   if (ui.tab === 'resumen') renderResumen();
-  else if (ui.tab === 'registro') renderRegistroView(ctx);
+  else if (ui.tab === 'registro') ex.renderRegistroView(ctx);
   else if (ui.tab === 'contabilidad') renderContabilidad();
-  else if (ui.tab === 'presupuestos') renderPresupuestosView(ctx);
-  else if (ui.tab === 'amortizacion') renderAmortizacionView(ctx);
-  else if (ui.tab === 'proyeccion') renderProyeccionView(ctx);
-  else if (ui.tab === 'informes') renderInformesView(ctx);
-  else if (ui.tab === 'inversiones') renderInversiones();
-  else if (ui.tab === 'rendimientos') renderRendimientosView(ctx);
+  else if (ui.tab === 'presupuestos') ex.renderPresupuestosView(ctx);
+  else if (ui.tab === 'amortizacion') ex.renderAmortizacionView(ctx);
+  else if (ui.tab === 'proyeccion') ex.renderProyeccionView(ctx);
+  else if (ui.tab === 'informes') ex.renderInformesView(ctx);
+  else if (ui.tab === 'inversiones') loadedViews.inv.renderInversiones();
+  else if (ui.tab === 'rendimientos') loadedViews.yield.renderRendimientosView(ctx);
   else if (ui.tab === 'metas') renderMetasView(ctx);
   else if (ui.tab === 'tareas') renderTareas();
 }
