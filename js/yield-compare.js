@@ -18,7 +18,7 @@ import {
 } from './yield-accounts.js';
 
 /** Cuentas que nunca se cuentan como "dinero que no rinde" (gasto diario, inversiones, cobros). */
-const NOT_IDLE = new Set(['acc_efectivo', 'acc_banco', 'acc_inversiones', 'acc_gbm_cash', 'acc_por_cobrar']);
+const NOT_IDLE = new Set(['acc_isr_favor', 'acc_efectivo', 'acc_banco', 'acc_inversiones', 'acc_gbm_cash', 'acc_por_cobrar']);
 
 /**
  * Tramos de una opción, primero el de abajo del tope.

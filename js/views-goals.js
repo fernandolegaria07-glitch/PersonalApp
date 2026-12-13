@@ -5,7 +5,7 @@ import { round2, formatCurrency, getTodayISO } from './accounting.js';
 import { isYieldAccount, getYieldAccountSummary, buildBalanceLookup, normalizeRates, getRateOn } from './yield-accounts.js';
 import { GOAL_ICONS, computeGoalsStatus, buildGoal, moveGoal, normalizeGoals } from './savings-goals.js';
 
-const NOT_LINKABLE = new Set(['acc_inversiones', 'acc_gbm_cash', 'acc_por_cobrar']);
+const NOT_LINKABLE = new Set(['acc_inversiones', 'acc_gbm_cash', 'acc_por_cobrar', 'acc_isr_favor']);
 const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 
 function fmtDate(iso) {
