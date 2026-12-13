@@ -1,0 +1,275 @@
+/*
+ * Clases de utilidad de BalanceT: una propiedad por clase.
+ * Reemplazan los style="..." que estaban escritos dentro del código JS.
+ * Se cargan DESPUÉS de styles.css para ganarle igual que lo hacía el estilo en línea.
+ * Orden: primero las propiedades abreviadas (margin, padding, background...) y después
+ * las específicas (margin-top...), para que la específica siempre gane.
+ * Las pruebas de pantallas revisan que cada clase se vea igual que el estilo en línea.
+ *
+ * Ojo: si una regla de styles.css más específica (ej. .fila:last-child) cambia la misma propiedad,
+ * le gana a la utilidad. En esos casos se deja el style="..." (ej. las filas de historial
+ * de Rendimientos conservan su border-bottom en línea).
+ */
+
+/* background */
+.bg-accent-soft { background:var(--accent-soft); }
+.bg-amber-soft { background:var(--amber-soft); }
+.bg-amber-tint { background:rgba(245, 158, 11, 0.12); }
+.bg-grad-green-accent { background:linear-gradient(135deg, var(--green-soft), var(--accent-soft)); }
+.bg-green { background:var(--green); }
+.bg-green-soft { background:var(--green-soft); }
+.bg-green-tint { background:rgba(16, 185, 129, 0.1); }
+.bg-purple { background:var(--purple); }
+.bg-red { background:var(--red); }
+.bg-red-45 { background:rgba(220,38,38,0.45); }
+.bg-red-soft { background:var(--red-soft); }
+.bg-surface-2 { background:var(--surface-2); }
+.bg-white-20 { background:rgba(255,255,255,0.2); }
+.hero-bg-comparador { background:linear-gradient(140deg, #1e1b4b 0%, #4338ca 55%, #0ea5e9 100%); }
+.hero-bg-isr { background:linear-gradient(140deg, #1e293b 0%, #334155 55%, #0f766e 100%); }
+.hero-bg-metas { background:linear-gradient(140deg, #3b0764 0%, #7c3aed 55%, #db2777 100%); }
+.hero-bg-presupuestos { background:linear-gradient(140deg, #0f172a 0%, #1d4ed8 55%, #0284c7 100%); }
+.hero-bg-recurrentes { background:linear-gradient(140deg, #0f172a 0%, #312e81 55%, #0284c7 100%); }
+.hero-bg-rendimientos { background:linear-gradient(140deg, #052e16 0%, #15803d 55%, #10b981 100%); }
+
+/* border */
+.border-1 { border:1px solid var(--border); }
+
+/* flex */
+.flex-1 { flex:1; }
+.flex-none { flex:0 0 auto; }
+
+/* margin */
+.m-0 { margin:0; }
+.m-0-0-10 { margin:0 0 10px; }
+.m-0-0-12 { margin:0 0 12px; }
+.m-0-0-14 { margin:0 0 14px; }
+.m-0-0-6 { margin:0 0 6px; }
+.m-0-0-8 { margin:0 0 8px; }
+.m-10-0-6 { margin:10px 0 6px; }
+.m-12-0-6 { margin:12px 0 6px; }
+.m-3-0-8 { margin:3px 0 8px; }
+.m-4-0-10 { margin:4px 0 10px; }
+.m-4-0-12 { margin:4px 0 12px; }
+.m-4-2-0 { margin:4px 2px 0; }
+.m-6-0-0 { margin:6px 0 0; }
+.m-6-2-0 { margin:6px 2px 0; }
+.m-6-2-8 { margin:6px 2px 8px; }
+.m-8-0-0 { margin:8px 0 0; }
+.m-9-0-8 { margin:9px 0 8px; }
+.m-n4-0-10 { margin:-4px 0 10px; }
+.m-n4-0-12 { margin:-4px 0 12px; }
+
+/* overflow */
+.ov-hidden { overflow:hidden; }
+
+/* padding */
+.p-0 { padding:0; }
+.p-1-4 { padding:1px 4px; }
+.p-10 { padding:10px; }
+.p-10-12 { padding:10px 12px; }
+.p-11-13 { padding:11px 13px; }
+.p-12 { padding:12px; }
+.p-12-14 { padding:12px 14px; }
+.p-12-6 { padding:12px 6px; }
+.p-13 { padding:13px; }
+.p-13-14 { padding:13px 14px; }
+.p-14 { padding:14px; }
+.p-16 { padding:16px; }
+.p-18 { padding:18px; }
+.p-4-0 { padding:4px 0; }
+.p-4-10 { padding:4px 10px; }
+.p-5-11 { padding:5px 11px; }
+.p-5-2-2 { padding:5px 2px 2px; }
+.p-5-9 { padding:5px 9px; }
+.p-6-0 { padding:6px 0; }
+.p-6-11 { padding:6px 11px; }
+.p-6-8 { padding:6px 8px; }
+.p-8 { padding:8px; }
+
+/* align-items */
+.items-baseline { align-items:baseline; }
+.items-center { align-items:center; }
+.items-end { align-items:flex-end; }
+.items-end-kw { align-items:end; }
+.items-start { align-items:flex-start; }
+.items-stretch { align-items:stretch; }
+
+/* border-color */
+.bc-green-30 { border-color:rgba(22,163,74,0.3); }
+.bc-red-30 { border-color:rgba(220,38,38,0.3); }
+.bc-transparent { border-color:transparent; }
+
+/* border-left */
+.bl-4-accent { border-left:4px solid var(--accent); }
+
+/* border-radius */
+.rounded-12 { border-radius:12px; }
+.rounded-14 { border-radius:14px; }
+
+/* border-top */
+.bt-1 { border-top:1px solid var(--border); }
+
+/* color */
+.c-accent { color:var(--accent); }
+.c-amber { color:var(--amber); }
+.c-green { color:var(--green); }
+.c-muted { color:var(--text-muted); }
+.c-purple { color:var(--purple); }
+.c-red { color:var(--red); }
+.c-secondary { color:var(--text-secondary); }
+.c-text { color:var(--text); }
+
+/* cursor */
+.cursor-pointer { cursor:pointer; }
+
+/* display */
+.d-block { display:block; }
+.d-flex { display:flex; }
+.d-grid { display:grid; }
+
+/* flex-direction */
+.flex-col { flex-direction:column; }
+
+/* flex-wrap */
+.flex-wrap { flex-wrap:wrap; }
+
+/* font-size */
+.fs-11 { font-size:11px; }
+.fs-11_5 { font-size:11.5px; }
+.fs-12 { font-size:12px; }
+.fs-12_5 { font-size:12.5px; }
+.fs-13 { font-size:13px; }
+.fs-13_5 { font-size:13.5px; }
+.fs-14 { font-size:14px; }
+.fs-14_5 { font-size:14.5px; }
+.fs-15 { font-size:15px; }
+.fs-15_5 { font-size:15.5px; }
+.fs-16 { font-size:16px; }
+.fs-17 { font-size:17px; }
+.fs-18 { font-size:18px; }
+.fs-20 { font-size:20px; }
+.fs-22 { font-size:22px; }
+
+/* font-weight */
+.fw-500 { font-weight:500; }
+.fw-600 { font-weight:600; }
+.fw-650 { font-weight:650; }
+.fw-700 { font-weight:700; }
+.fw-720 { font-weight:720; }
+.fw-740 { font-weight:740; }
+.fw-750 { font-weight:750; }
+.fw-760 { font-weight:760; }
+.fw-780 { font-weight:780; }
+.fw-800 { font-weight:800; }
+.fw-820 { font-weight:820; }
+
+/* gap */
+.gap-10 { gap:10px; }
+.gap-12 { gap:12px; }
+.gap-14 { gap:14px; }
+.gap-3 { gap:3px; }
+.gap-4 { gap:4px; }
+.gap-5 { gap:5px; }
+.gap-6 { gap:6px; }
+.gap-7 { gap:7px; }
+.gap-8 { gap:8px; }
+
+/* grid-template-columns */
+.cols-1fr-92-32 { grid-template-columns:1fr 92px 32px; }
+.cols-3 { grid-template-columns:repeat(3, 1fr); }
+
+/* height */
+.h-10 { height:10px; }
+.h-26 { height:26px; }
+.h-44 { height:44px; }
+.h-7 { height:7px; }
+.h-9 { height:9px; }
+
+/* justify-content */
+.justify-between { justify-content:space-between; }
+.justify-end { justify-content:flex-end; }
+
+/* line-height */
+.lh-1_35 { line-height:1.35; }
+.lh-1_4 { line-height:1.4; }
+.lh-1_45 { line-height:1.45; }
+.lh-1_5 { line-height:1.5; }
+.lh-1_55 { line-height:1.55; }
+.lh-1_6 { line-height:1.6; }
+
+/* margin-bottom */
+.mb-0 { margin-bottom:0; }
+.mb-10 { margin-bottom:10px; }
+.mb-12 { margin-bottom:12px; }
+.mb-14 { margin-bottom:14px; }
+.mb-4 { margin-bottom:4px; }
+.mb-6 { margin-bottom:6px; }
+.mb-7 { margin-bottom:7px; }
+.mb-8 { margin-bottom:8px; }
+
+/* margin-left */
+.ml-2 { margin-left:2px; }
+.ml-4 { margin-left:4px; }
+.ml-auto { margin-left:auto; }
+
+/* margin-top */
+.mt-0 { margin-top:0; }
+.mt-10 { margin-top:10px; }
+.mt-12 { margin-top:12px; }
+.mt-14 { margin-top:14px; }
+.mt-2 { margin-top:2px; }
+.mt-3 { margin-top:3px; }
+.mt-4 { margin-top:4px; }
+.mt-5 { margin-top:5px; }
+.mt-6 { margin-top:6px; }
+.mt-8 { margin-top:8px; }
+.mt-9 { margin-top:9px; }
+
+/* max-height */
+.maxh-150 { max-height:150px; }
+.maxh-180 { max-height:180px; }
+
+/* max-width */
+.maxw-45p { max-width:45%; }
+.maxw-48p { max-width:48%; }
+.maxw-55p { max-width:55%; }
+
+/* min-width */
+.minw-0 { min-width:0; }
+.minw-420 { min-width:420px; }
+
+/* opacity */
+.op-35 { opacity:0.35; }
+.op-50 { opacity:0.5; }
+.op-75 { opacity:0.75; }
+.op-80 { opacity:0.8; }
+.op-82 { opacity:0.82; }
+.op-90 { opacity:0.9; }
+.op-92 { opacity:0.92; }
+
+/* overflow-y */
+.ovy-auto { overflow-y:auto; }
+
+/* padding-left */
+.pl-10 { padding-left:10px; }
+.pl-14 { padding-left:14px; }
+
+/* padding-top */
+.pt-6 { padding-top:6px; }
+.pt-9 { padding-top:9px; }
+
+/* text-align */
+.text-center { text-align:center; }
+.text-right { text-align:right; }
+
+/* text-overflow */
+.ellipsis { text-overflow:ellipsis; }
+
+/* white-space */
+.nowrap { white-space:nowrap; }
+
+/* width */
+.w-26 { width:26px; }
+.w-auto { width:auto; }
+.w-full { width:100%; }

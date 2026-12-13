@@ -26,6 +26,78 @@ export async function preparePage(page, errors) {
       Object.defineProperty(Navigator.prototype, 'canShare', { value: undefined, configurable: true });
     } catch {}
   });
+  await page.addInitScript(watchUtilityClasses);
+}
+
+/**
+ * Vigila las clases de css/utilidades.css: cada elemento que las use debe verse EXACTAMENTE
+ * igual que si llevara esas mismas reglas escritas en style="...". Si otra regla de styles.css
+ * le gana a una utilidad (por ser más específica), se reporta como error en la consola.
+ */
+function watchUtilityClasses() {
+  let rules = null;
+  const reported = new Set();
+  const queue = new Set();
+  let scheduled = false;
+
+  function loadRules() {
+    const map = new Map();
+    for (const sheet of document.styleSheets) {
+      if (!sheet.href || !sheet.href.includes('/css/utilidades.css')) continue;
+      for (const r of sheet.cssRules) {
+        if (r.selectorText && /^\.[\w-]+$/.test(r.selectorText)) map.set(r.selectorText.slice(1), r.style.cssText);
+      }
+    }
+    return map.size ? map : null;
+  }
+
+  function check(el) {
+    if (!el.isConnected || !el.classList) return;
+    const decls = [...el.classList].filter((c) => rules.has(c)).map((c) => rules.get(c));
+    if (!decls.length) return;
+    const probe = document.createElement('div').style;
+    probe.cssText = decls.join(' ');
+    const props = [...probe];
+    const css = getComputedStyle(el);
+    const withClass = props.map((p) => css.getPropertyValue(p));
+    const prev = el.getAttribute('style');
+    el.setAttribute('style', decls.join(' ') + (prev ? ' ' + prev : ''));
+    const inline = props.map((p) => getComputedStyle(el).getPropertyValue(p));
+    if (prev === null) el.removeAttribute('style');
+    else el.setAttribute('style', prev);
+    props.forEach((p, i) => {
+      if (withClass[i] === inline[i]) return;
+      const key = `${el.className}|${p}`;
+      if (reported.has(key)) return;
+      reported.add(key);
+      console.error(`UTILIDAD distinta: <${el.tagName.toLowerCase()} class="${el.className}"> ${p}: ${withClass[i]} (debería ser ${inline[i]})`);
+    });
+  }
+
+  function flush() {
+    scheduled = false;
+    rules = rules || loadRules();
+    if (!rules) { schedule(); return; }
+    const items = [...queue];
+    queue.clear();
+    for (const root of items) {
+      if (root.nodeType !== 1) continue;
+      check(root);
+      root.querySelectorAll('[class]').forEach(check);
+    }
+  }
+  function schedule() {
+    if (scheduled) return;
+    scheduled = true;
+    setTimeout(flush, 30);
+  }
+  new MutationObserver((muts) => {
+    for (const m of muts) {
+      if (m.type === 'childList') m.addedNodes.forEach((n) => queue.add(n));
+      else if (m.attributeName === 'class') queue.add(m.target);
+    }
+    schedule();
+  }).observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
 }
 
 export const test = base.extend({
@@ -104,4 +176,70 @@ export async function openSettings(page) {
 export async function typePin(page, pin) {
   for (const d of pin) await page.click(`#lock-screen [data-k="${d}"]`);
   await page.click('#lock-screen [data-k="ok"]');
+}
+
+export async function closeIfOpen(page) {
+  if (await page.locator('#modal-backdrop:not(.hidden)').count()) await closeModal(page);
+  await expect(page.locator('#modal-backdrop')).toBeHidden();
+}
+
+/** Llena la app con datos de todo tipo (ejemplo, presupuesto, plan, recurrente, rendimiento, inversión, meta). */
+export async function fillSampleData(page) {
+  const main = page.locator('main');
+  await page.click('#btn-load-demo');
+  await expect(page.locator('.toast')).toContainText('ejemplo');
+
+  await goTab(page, 'presupuestos');
+  await page.locator('#btn-first-budget, #btn-new-budget').first().click();
+  await page.fill('#bg-limit', '2500');
+  await page.locator('#budget-form [type=submit]').click();
+  await closeIfOpen(page);
+
+  await goTab(page, 'amortizacion');
+  await page.locator('#btn-new-plan').first().click();
+  await page.fill('#pl-name', 'Laptop');
+  await page.fill('#pl-principal', '18000');
+  await page.fill('#pl-start', '2026-06-01');
+  await page.locator('#plan-form [type=submit]').click();
+  await closeIfOpen(page);
+
+  await goTab(page, 'registro');
+  await page.click('[data-regsub="recurrentes"]');
+  await page.locator('#btn-new-rec').first().click();
+  await page.fill('#rec-concept', 'Netflix');
+  await page.fill('#rec-amount', '219');
+  await page.fill('#rec-start', '2026-01-05');
+  await page.locator('#rec-form [type=submit]').click();
+  await closeIfOpen(page);
+
+  await goTab(page, 'rendimientos');
+  await page.click('#btn-first-yield');
+  await page.selectOption('#y-provider', 'Nu');
+  await page.fill('#y-rate', '10');
+  await page.fill('#y-initial', '50000');
+  await page.selectOption('#y-from', '__inicial');
+  await page.locator('#yield-form [type=submit]').click();
+  await closeIfOpen(page);
+
+  await goTab(page, 'inversiones');
+  await page.click('#btn-gbm-fund');
+  await page.click('[data-gbmmode="inicial"]');
+  await page.fill('#gbm-amt', '20000');
+  await page.locator('#gbm-cash-form [type=submit]').click();
+  await page.click('#btn-inv-add');
+  await page.fill('#inv-ticker', 'AMXB');
+  await page.fill('#inv-name', 'América Móvil');
+  await page.fill('#inv-qty', '50');
+  await page.fill('#inv-buy-price', '17');
+  await page.selectOption('#inv-source-acc', 'acc_gbm_cash');
+  await page.locator('#inv-form [type=submit]').click();
+  await closeIfOpen(page);
+  await expect(main).toContainText('AMXB');
+
+  await goTab(page, 'metas');
+  await page.click('#btn-first-goal');
+  await page.fill('#gl-name', 'Viaje');
+  await page.fill('#gl-target', '80000');
+  await page.locator('#goal-form [type=submit]').click();
+  await closeIfOpen(page);
 }

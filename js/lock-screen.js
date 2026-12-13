@@ -143,9 +143,9 @@ function renderPinPad() {
         </p>
         <p class="lock-text">Si no tienes respaldo, perderás tus datos. Para confirmar escribe <strong>BORRAR</strong>.</p>
         <input id="lock-wipe-input" class="input" type="text" autocomplete="off" autocapitalize="characters" placeholder="BORRAR" />
-        <div class="btn-row" style="margin-top:12px;">
-          <button id="lock-wipe-cancel" class="btn btn-secondary" type="button" style="flex:1;">Volver</button>
-          <button id="lock-wipe-ok" class="btn btn-danger" type="button" style="flex:1;" disabled>Borrar datos</button>
+        <div class="btn-row mt-12">
+          <button id="lock-wipe-cancel" class="btn btn-secondary flex-1" type="button">Volver</button>
+          <button id="lock-wipe-ok" class="btn btn-danger flex-1" type="button" disabled>Borrar datos</button>
         </div>
       </div>
     `;

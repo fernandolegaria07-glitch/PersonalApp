@@ -55,7 +55,7 @@ export function renderRegistroView(ctx) {
       <button class="seg-btn ${ui.regSubTab === 'capturar' ? 'active' : ''}" data-regsub="capturar" type="button">✍️ Capturar</button>
       <button class="seg-btn ${ui.regSubTab === 'recurrentes' ? 'active' : ''}" data-regsub="recurrentes" type="button">🔁 Recurrentes (${ctx.appState.recurringRules.length})</button>
     </div>
-    <div id="reg-sub-container" style="display:flex; flex-direction:column; gap:14px;"></div>
+    <div id="reg-sub-container" class="d-flex flex-col gap-14"></div>
   `;
 
   els.main.querySelectorAll('[data-regsub]').forEach((btn) => {
@@ -139,15 +139,15 @@ function renderCapturarSubView(container, ctx) {
     .slice(0, 5);
 
   container.innerHTML = `
-    <section class="card" style="padding:12px 14px;">
-      <div class="section-head" style="margin-bottom:8px;">
-        <h2 class="section-title" style="font-size:14px;">⚡ Opciones predeterminadas</h2>
-        <button id="btn-manage-presets" class="link-btn" type="button" style="font-size:12.5px;">Gestionar</button>
+    <section class="card p-12-14">
+      <div class="section-head mb-8">
+        <h2 class="section-title fs-14">⚡ Opciones predeterminadas</h2>
+        <button id="btn-manage-presets" class="link-btn fs-12_5" type="button">Gestionar</button>
       </div>
       ${appState.presets.length === 0 ? `
-        <div style="font-size:12.5px; color:var(--text-secondary);">Crea accesos rápidos para capturar operaciones frecuentes en 1 toque.</div>
+        <div class="fs-12_5 c-secondary">Crea accesos rápidos para capturar operaciones frecuentes en 1 toque.</div>
       ` : `
-        <div class="preset-chips" style="margin-bottom:0;">
+        <div class="preset-chips mb-0">
           ${appState.presets.map((p) => `
             <button class="preset-chip" data-apply-preset="${p.id}" type="button">
               ${(p.lines?.length || 0) > 2 ? '🧩 ' : '⚡ '}${escapeHTML(p.name)}
@@ -158,15 +158,15 @@ function renderCapturarSubView(container, ctx) {
     </section>
 
     <section class="card">
-      <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:12px;">
+      <div class="d-flex items-center justify-between gap-8 mb-12">
         <h2 class="section-title">${isMulti ? 'Asiento Multi-cuenta' : 'Capturar movimiento'}</h2>
-        <button id="btn-toggle-multi" class="pill ${isMulti ? 'active' : ''}" type="button" style="padding:5px 11px; font-size:12px;">
+        <button id="btn-toggle-multi" class="pill ${isMulti ? 'active' : ''} p-5-11 fs-12" type="button">
           ${isMulti ? '✓ Multi-cuenta' : '🧩 Multi-cuenta'}
         </button>
       </div>
 
       ${!isMulti ? `
-        <div class="filter-scroll" style="margin-bottom:12px;">
+        <div class="filter-scroll mb-12">
           ${Object.entries(TRANSACTION_KINDS).map(([k, meta]) => `
             <button class="pill ${kind === k ? 'active' : ''}" data-capkind="${k}" type="button">${meta.shortLabel}</button>
           `).join('')}
@@ -210,7 +210,7 @@ function renderCapturarSubView(container, ctx) {
 
           ${kind === 'poliza' || kind === 'transferencia' ? `
             <div class="invert-row">
-              <button id="btn-invert-accounts" class="link-btn" type="button" style="font-size:12.5px;">⇄ Invertir Cargo y Abono</button>
+              <button id="btn-invert-accounts" class="link-btn fs-12_5" type="button">⇄ Invertir Cargo y Abono</button>
             </div>
           ` : ''}
         ` : `
@@ -219,10 +219,10 @@ function renderCapturarSubView(container, ctx) {
             <input id="cap-date" class="input" type="date" required value="${escapeHTML(ui.capDate || getTodayISO())}" />
           </div>
 
-          <div style="margin-bottom:8px;">
-            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+          <div class="mb-8">
+            <div class="d-flex justify-between items-center mb-6">
               <span class="form-label">Líneas del asiento (mínimo 2 cuentas)</span>
-              <button id="btn-add-multi-line" class="link-btn" type="button" style="font-size:12.5px;">+ Agregar cuenta</button>
+              <button id="btn-add-multi-line" class="link-btn fs-12_5" type="button">+ Agregar cuenta</button>
             </div>
             <div id="multi-lines-list">
               ${ui.capMultiLines.map((line, idx) => `
@@ -235,7 +235,7 @@ function renderCapturarSubView(container, ctx) {
                     <option value="credit" ${line.side === 'credit' ? 'selected' : ''}>Abono</option>
                   </select>
                   <input class="input num" data-ml-amt="${idx}" type="number" inputmode="decimal" step="0.01" min="0.01" placeholder="0.00" value="${escapeHTML(line.amount)}" />
-                  <button class="mini-icon-btn danger" data-ml-del="${idx}" type="button" title="Quitar" ${ui.capMultiLines.length <= 2 ? 'disabled style="opacity:0.35;"' : ''}>✕</button>
+                  <button class="mini-icon-btn danger op-35" data-ml-del="${idx}" type="button" title="Quitar" ${ui.capMultiLines.length <= 2 ? 'disabled' : ''}>✕</button>
                 </div>
               `).join('')}
             </div>
@@ -278,7 +278,7 @@ function renderCapturarSubView(container, ctx) {
         <button id="btn-jump-diario" class="link-btn" type="button">Ir al Diario →</button>
       </div>
       ${recentTxs.length === 0 ? `
-        <div class="card" style="text-align:center; color:var(--text-secondary); font-size:13px;">
+        <div class="card text-center c-secondary fs-13">
           Tus últimos movimientos aparecerán aquí en cuanto captures el primero.
         </div>
       ` : `
@@ -335,11 +335,11 @@ function renderCapturarSubView(container, ctx) {
         if (impact) {
           budgetBox.innerHTML = `
             <div class="budget-indicator level-${impact.projectedLevel}">
-              <div style="display:flex; justify-content:space-between; font-weight:700;">
+              <div class="d-flex justify-between fw-700">
                 <span>🎯 Presupuesto ${escapeHTML(impact.account.name)}</span>
                 <span class="num">${impact.projectedPct}% del mes</span>
               </div>
-              <div style="display:flex; justify-content:space-between; font-size:12px;">
+              <div class="d-flex justify-between fs-12">
                 <span>Disponible ahora: <strong class="num">${formatCurrency(impact.remaining)}</strong></span>
                 <span>Tras captura: <strong class="num">${impact.projectedRemaining >= 0 ? formatCurrency(impact.projectedRemaining) : `Excedido ${formatCurrency(Math.abs(impact.projectedRemaining))}`}</strong></span>
               </div>
@@ -376,7 +376,7 @@ function renderCapturarSubView(container, ctx) {
         bar.innerHTML = `
           <div>
             <div class="balance-banner-title">${isOk ? '✅ Partida doble cuadrada' : '⚖️ Diferencia: ' + formatCurrency(Math.abs(diff))}</div>
-            <div style="font-size:11px; color:var(--text-secondary);">Debe y Haber deben coincidir exactamente</div>
+            <div class="fs-11 c-secondary">Debe y Haber deben coincidir exactamente</div>
           </div>
           <div class="balance-banner-nums num">
             <div>Debe: <strong>${formatCurrency(sumD)}</strong></div>
@@ -389,7 +389,7 @@ function renderCapturarSubView(container, ctx) {
         budgetBox.innerHTML = expenseImpactCards
           .map((impact) => `
             <div class="budget-indicator level-${impact.projectedLevel}">
-              <div style="display:flex; justify-content:space-between; font-weight:700;">
+              <div class="d-flex justify-between fw-700">
                 <span>🎯 ${escapeHTML(impact.account.name)}</span>
                 <span class="num">${impact.projectedPct}% (${impact.projectedRemaining >= 0 ? 'Disp. ' + formatCurrency(impact.projectedRemaining) : 'Excedido ' + formatCurrency(Math.abs(impact.projectedRemaining))})</span>
               </div>
@@ -599,13 +599,13 @@ function openPostLiabilityPromptModal(ctx, tx, pasivoAcc, amount) {
       <h2 class="sheet-title">🔔 Abono a Pasivo detectado</h2>
       <button class="sheet-close" id="close-modal" type="button">✕</button>
     </div>
-    <p style="font-size:13.5px; color:var(--text-secondary); margin:0 0 14px; line-height:1.45;">
+    <p class="fs-13_5 c-secondary m-0-0-14 lh-1_45">
       Registraste un abono a <strong>${escapeHTML(pasivoAcc.icon + ' ' + pasivoAcc.name)}</strong> por <strong class="num">${formatCurrency(amount)}</strong> (${escapeHTML(tx.concept)}).<br>
       ¿Quieres programar una notificación / recordatorio de pago ahora mismo?
     </p>
     <div class="btn-row">
-      <button id="btn-skip-alert" class="btn btn-secondary" style="flex:1" type="button">Ahora no</button>
-      <button id="btn-setup-alert" class="btn btn-primary" style="flex:1" type="button">🔔 Programar alerta</button>
+      <button id="btn-skip-alert" class="btn btn-secondary flex-1" type="button">Ahora no</button>
+      <button id="btn-setup-alert" class="btn btn-primary flex-1" type="button">🔔 Programar alerta</button>
     </div>
   `;
   document.getElementById('close-modal').addEventListener('click', ctx.closeModal);
@@ -633,9 +633,9 @@ export function openPresetsManagerModal(ctx) {
         <h2 class="sheet-title">⚡ Opciones predeterminadas</h2>
         <button class="sheet-close" id="close-modal" type="button">✕</button>
       </div>
-      <button id="btn-new-preset" class="btn btn-primary btn-sm" style="width:100%; margin-bottom:12px;" type="button">+ Nueva opción predeterminada</button>
+      <button id="btn-new-preset" class="btn btn-primary btn-sm w-full mb-12" type="button">+ Nueva opción predeterminada</button>
       ${appState.presets.length === 0 ? `
-        <div class="empty-state"><p class="empty-desc" style="margin:0;">Sin plantillas aún.</p></div>
+        <div class="empty-state"><p class="empty-desc m-0">Sin plantillas aún.</p></div>
       ` : `
         <div class="list-stack">
           ${appState.presets.map((p) => {
@@ -644,15 +644,15 @@ export function openPresetsManagerModal(ctx) {
               return `${l.side === 'debit' ? 'Debe' : 'Haber'}: ${a?.name || '?'}`;
             }).join(' · ');
             return `
-              <div class="account-manage-item" style="flex-direction:column; align-items:stretch; gap:6px;">
-                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+              <div class="account-manage-item flex-col items-stretch gap-6">
+                <div class="d-flex justify-between items-center gap-8">
                   <strong>${escapeHTML(p.name)}</strong>
-                  <div style="display:flex; gap:6px;">
-                    <button class="link-btn" data-edit-preset="${p.id}" type="button" style="font-size:12px;">Editar</button>
-                    <button class="link-btn text-red" data-del-preset="${p.id}" type="button" style="font-size:12px;">Borrar</button>
+                  <div class="d-flex gap-6">
+                    <button class="link-btn fs-12" data-edit-preset="${p.id}" type="button">Editar</button>
+                    <button class="link-btn text-red fs-12" data-del-preset="${p.id}" type="button">Borrar</button>
                   </div>
                 </div>
-                <div style="font-size:11.5px; color:var(--text-secondary);">${escapeHTML(desc)}</div>
+                <div class="fs-11_5 c-secondary">${escapeHTML(desc)}</div>
               </div>
             `;
           }).join('')}
@@ -703,23 +703,23 @@ export function openPresetsManagerModal(ctx) {
             <label class="form-label" for="pr-concept">Concepto sugerido</label>
             <input id="pr-concept" class="input" type="text" placeholder="Ej. Carga de gasolina" value="${escapeHTML(conceptVal)}" />
           </div>
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+          <div class="d-flex justify-between items-center mb-6">
             <span class="form-label">Cuentas vinculadas (2 o más)</span>
-            <button id="btn-pr-addline" class="link-btn" type="button" style="font-size:12.5px;">+ Cuenta</button>
+            <button id="btn-pr-addline" class="link-btn fs-12_5" type="button">+ Cuenta</button>
           </div>
           ${lines.map((l, idx) => `
-            <div style="display:grid; grid-template-columns:1fr 92px 32px; gap:6px; margin-bottom:7px;">
-              <select class="select" data-pr-acc="${idx}" style="padding:8px; font-size:13.5px;">
+            <div class="d-grid cols-1fr-92-32 gap-6 mb-7">
+              <select class="select p-8 fs-13_5" data-pr-acc="${idx}">
                 ${accounts.map((a) => `<option value="${a.id}" ${a.id === l.accountId ? 'selected' : ''}>${escapeHTML(accLabel(a))}</option>`).join('')}
               </select>
-              <select class="select" data-pr-side="${idx}" style="padding:8px; font-size:13.5px;">
+              <select class="select p-8 fs-13_5" data-pr-side="${idx}">
                 <option value="debit" ${l.side === 'debit' ? 'selected' : ''}>Cargo</option>
                 <option value="credit" ${l.side === 'credit' ? 'selected' : ''}>Abono</option>
               </select>
-              <button class="mini-icon-btn danger" data-pr-del="${idx}" type="button" ${lines.length <= 2 ? 'disabled style="opacity:0.35;"' : ''}>✕</button>
+              <button class="mini-icon-btn danger op-35" data-pr-del="${idx}" type="button" ${lines.length <= 2 ? 'disabled' : ''}>✕</button>
             </div>
           `).join('')}
-          <button class="btn btn-primary" style="margin-top:8px;" type="submit">Guardar plantilla</button>
+          <button class="btn btn-primary mt-8" type="submit">Guardar plantilla</button>
         </form>
       `;
 
@@ -810,7 +810,7 @@ function renderRecurrentesSubView(container, ctx) {
   }
 
   container.innerHTML = `
-    <section class="card hero-card" style="background: linear-gradient(140deg, #0f172a 0%, #312e81 55%, #0284c7 100%);">
+    <section class="card hero-card hero-bg-recurrentes">
       <div class="report-hero-top">
         <div class="hero-label">Total pagos recurrentes (al mes)</div>
         <div class="savings-pill">${activeRules.length} ${activeRules.length === 1 ? 'activa' : 'activas'}</div>
@@ -828,8 +828,8 @@ function renderRecurrentesSubView(container, ctx) {
       </div>
     </section>
 
-    <div class="btn-row" style="margin-top:0;">
-      <button id="btn-new-rec" class="btn btn-primary btn-sm" style="flex:1" type="button">+ Nueva regla recurrente</button>
+    <div class="btn-row mt-0">
+      <button id="btn-new-rec" class="btn btn-primary btn-sm flex-1" type="button">+ Nueva regla recurrente</button>
       <button id="btn-run-rec" class="btn btn-secondary btn-sm" type="button">▶ Generar vencidas</button>
     </div>
 
@@ -849,20 +849,20 @@ function renderRecurrentesSubView(container, ctx) {
             : (RECURRING_FREQUENCIES[r.frequency]?.label || r.frequency);
           return `
             <article class="rule-card ${r.paused ? 'paused' : ''}">
-              <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+              <div class="d-flex justify-between items-start gap-8">
                 <div>
-                  <div style="font-size:15px; font-weight:750;">${escapeHTML(r.concept)} ${r.paused ? '<span class="tag">Pausada</span>' : '<span class="tag" style="background:var(--green-soft); color:var(--green); border-color:transparent;">Activa</span>'}</div>
-                  <div style="font-size:12px; color:var(--text-secondary); margin-top:2px;">${escapeHTML(freqTxt)} · Inicio: ${ctx.formatDateShort(r.startDate)}</div>
+                  <div class="fs-15 fw-750">${escapeHTML(r.concept)} ${r.paused ? '<span class="tag">Pausada</span>' : '<span class="tag bg-green-soft c-green bc-transparent">Activa</span>'}</div>
+                  <div class="fs-12 c-secondary mt-2">${escapeHTML(freqTxt)} · Inicio: ${ctx.formatDateShort(r.startDate)}</div>
                 </div>
-                <strong class="num" style="font-size:15px;">${formatCurrency(r.amount)}</strong>
+                <strong class="num fs-15">${formatCurrency(r.amount)}</strong>
               </div>
-              <div style="font-size:12px; color:var(--text-muted);">
+              <div class="fs-12 c-muted">
                 Debe: ${escapeHTML(dAcc?.name || '?')} · Haber: ${escapeHTML(cAcc?.name || '?')}
               </div>
-              <div style="display:flex; gap:8px; justify-content:flex-end;">
-                <button class="link-btn" data-toggle-rec="${r.id}" type="button" style="font-size:12.5px;">${r.paused ? '▶ Reanudar' : '⏸ Pausar'}</button>
-                <button class="link-btn" data-edit-rec="${r.id}" type="button" style="font-size:12.5px;">Editar</button>
-                <button class="link-btn text-red" data-del-rec="${r.id}" type="button" style="font-size:12.5px;">Eliminar</button>
+              <div class="d-flex gap-8 justify-end">
+                <button class="link-btn fs-12_5" data-toggle-rec="${r.id}" type="button">${r.paused ? '▶ Reanudar' : '⏸ Pausar'}</button>
+                <button class="link-btn fs-12_5" data-edit-rec="${r.id}" type="button">Editar</button>
+                <button class="link-btn text-red fs-12_5" data-del-rec="${r.id}" type="button">Eliminar</button>
               </div>
             </article>
           `;
@@ -1008,20 +1008,20 @@ export function renderPresupuestosView(ctx) {
 
   els.main.innerHTML = `
     <div class="search-bar">
-      <input id="budget-month-picker" class="input" type="month" value="${monthISO}" style="max-width:55%;" />
-      <button id="btn-new-budget" class="btn btn-primary btn-sm" style="flex:1;" type="button">+ Límite mensual</button>
+      <input id="budget-month-picker" class="input maxw-55p" type="month" value="${monthISO}" />
+      <button id="btn-new-budget" class="btn btn-primary btn-sm flex-1" type="button">+ Límite mensual</button>
     </div>
 
-    <section class="card hero-card" style="background: linear-gradient(140deg, #0f172a 0%, #1d4ed8 55%, #0284c7 100%);">
+    <section class="card hero-card hero-bg-presupuestos">
       <div class="report-hero-top">
         <div class="hero-label">Presupuesto global · ${escapeHTML(ctx.formatMonthLabel(monthISO))}</div>
         <div class="savings-pill">${status.totalPct}% usado</div>
       </div>
-      <div class="report-hero-amount num">${formatCurrency(status.totalSpent)} <span style="font-size:15px; opacity:0.75; font-weight:600;">/ ${formatCurrency(status.totalLimit)}</span></div>
-      <div class="progress-bar-track" style="background:rgba(255,255,255,0.2); margin-bottom:10px;">
+      <div class="report-hero-amount num">${formatCurrency(status.totalSpent)} <span class="fs-15 op-75 fw-600">/ ${formatCurrency(status.totalLimit)}</span></div>
+      <div class="progress-bar-track bg-white-20 mb-10">
         <div class="budget-bar-fill level-${status.totalLevel}" style="height:100%; border-radius:999px; width:${Math.min(100, status.totalPct)}%;"></div>
       </div>
-      <div style="font-size:12.5px; opacity:0.9;">
+      <div class="fs-12_5 op-90">
         ${status.totalRemaining >= 0
           ? `Disponible en el mes: <strong class="num">${formatCurrency(status.totalRemaining)}</strong>`
           : `Excedido por: <strong class="num">${formatCurrency(Math.abs(status.totalRemaining))}</strong>`}
@@ -1041,31 +1041,31 @@ export function renderPresupuestosView(ctx) {
           const levelText = item.level === 'over' ? 'Excedido' : item.level === 'warn' ? 'Cerca del límite' : 'En control';
           const levelColor = item.level === 'over' ? 'text-red' : item.level === 'warn' ? 'text-amber' : 'text-green';
           return `
-            <article class="card" style="padding:14px;">
-              <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-                <div style="display:flex; align-items:center; gap:7px; min-width:0;">
+            <article class="card p-14">
+              <div class="d-flex justify-between items-center gap-8">
+                <div class="d-flex items-center gap-7 minw-0">
                   <span class="code-pill">${escapeHTML(item.account.code || '5xx')}</span>
-                  <span style="font-weight:750; font-size:14.5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${item.account.icon} ${escapeHTML(item.account.name)}</span>
+                  <span class="fw-750 fs-14_5 ov-hidden ellipsis nowrap">${item.account.icon} ${escapeHTML(item.account.name)}</span>
                 </div>
-                <span class="num ${levelColor}" style="font-weight:800; font-size:13.5px;">${item.pct}%</span>
+                <span class="num ${levelColor} fw-800 fs-13_5">${item.pct}%</span>
               </div>
 
-              <div class="progress-bar-track" style="height:9px; margin:9px 0 8px;">
+              <div class="progress-bar-track h-9 m-9-0-8">
                 <div class="budget-bar-fill level-${item.level}" style="height:100%; border-radius:999px; width:${Math.min(100, item.pct)}%;"></div>
               </div>
 
-              <div style="display:flex; justify-content:space-between; font-size:12.5px; color:var(--text-secondary);">
-                <span>Gastado: <strong class="num" style="color:var(--text);">${formatCurrency(item.spent)}</strong> / ${formatCurrency(item.limit)}</span>
-                <span class="${levelColor} num" style="font-weight:700;">
+              <div class="d-flex justify-between fs-12_5 c-secondary">
+                <span>Gastado: <strong class="num c-text">${formatCurrency(item.spent)}</strong> / ${formatCurrency(item.limit)}</span>
+                <span class="${levelColor} num fw-700">
                   ${item.remaining >= 0 ? `Disp. ${formatCurrency(item.remaining)}` : `-${formatCurrency(Math.abs(item.remaining))}`}
                 </span>
               </div>
 
-              <div style="display:flex; justify-content:space-between; align-items:center; margin-top:8px;">
+              <div class="d-flex justify-between items-center mt-8">
                 <span class="tag ${item.level === 'over' ? 'prio-alta' : item.level === 'warn' ? 'prio-media' : ''}">${levelText}</span>
-                <div style="display:flex; gap:8px;">
-                  <button class="link-btn" data-edit-budget="${item.id}" type="button" style="font-size:12px;">Editar</button>
-                  <button class="link-btn text-red" data-del-budget="${item.id}" type="button" style="font-size:12px;">Eliminar</button>
+                <div class="d-flex gap-8">
+                  <button class="link-btn fs-12" data-edit-budget="${item.id}" type="button">Editar</button>
+                  <button class="link-btn text-red fs-12" data-del-budget="${item.id}" type="button">Eliminar</button>
                 </div>
               </div>
             </article>
@@ -1150,7 +1150,7 @@ export function renderAmortizacionView(ctx) {
       <button class="seg-btn ${ui.amortSubTab === 'planes' ? 'active' : ''}" data-amtab="planes" type="button">📆 Planes (${appState.amortizationPlans.length})</button>
       <button class="seg-btn ${ui.amortSubTab === 'notificaciones' ? 'active' : ''}" data-amtab="notificaciones" type="button">🔔 Notificaciones (${appState.alerts.filter((a) => !a.dismissed).length})</button>
     </div>
-    <div id="amort-sub-container" style="display:flex; flex-direction:column; gap:14px;"></div>
+    <div id="amort-sub-container" class="d-flex flex-col gap-14"></div>
   `;
 
   els.main.querySelectorAll('[data-amtab]').forEach((btn) => {
@@ -1174,9 +1174,9 @@ function renderPlanesSubView(container, ctx) {
   const projection = computeMonthlyAmortizationProjection(plans, appState.accounts, Boolean(ui.amortOnlyPending));
 
   container.innerHTML = `
-    <div class="btn-row" style="margin-top:0;">
-      <button id="btn-new-plan" class="btn btn-primary btn-sm" style="flex:1" type="button">+ Nuevo plan de amortización</button>
-      <button id="btn-amort-filter" class="pill ${ui.amortOnlyPending ? 'active' : ''}" type="button" style="font-size:12px;">
+    <div class="btn-row mt-0">
+      <button id="btn-new-plan" class="btn btn-primary btn-sm flex-1" type="button">+ Nuevo plan de amortización</button>
+      <button id="btn-amort-filter" class="pill ${ui.amortOnlyPending ? 'active' : ''} fs-12" type="button">
         ${ui.amortOnlyPending ? '✓ Solo Pendientes' : 'Solo Pendientes'}
       </button>
     </div>
@@ -1194,28 +1194,28 @@ function renderPlanesSubView(container, ctx) {
           <span class="breakdown-meta">${projection.length} ${projection.length === 1 ? 'mes' : 'meses'}</span>
         </div>
         ${projection.length === 0 ? `
-          <div class="card" style="text-align:center; color:var(--green); font-weight:650; font-size:13.5px;">
+          <div class="card text-center c-green fw-650 fs-13_5">
             ✅ ¡Todas las cuotas están pagadas!
           </div>
         ` : `
           <div class="list-stack">
             ${projection.map((m) => `
-              <article class="card" style="padding:13px;">
-                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-                  <strong style="font-size:15px;">${escapeHTML(ctx.formatMonthLabel(m.monthISO))}</strong>
-                  <strong class="num text-amber" style="font-size:15px;">${formatCurrency(m.pendingDue)} <span style="font-size:11px; color:var(--text-muted); font-weight:600;">pend.</span></strong>
+              <article class="card p-13">
+                <div class="d-flex justify-between items-center mb-8">
+                  <strong class="fs-15">${escapeHTML(ctx.formatMonthLabel(m.monthISO))}</strong>
+                  <strong class="num text-amber fs-15">${formatCurrency(m.pendingDue)} <span class="fs-11 c-muted fw-600">pend.</span></strong>
                 </div>
-                <div class="list-stack" style="gap:6px;">
+                <div class="list-stack gap-6">
                   ${m.items.map((it) => `
                     <div class="quota-row ${it.paid ? 'paid' : ''}">
                       <button class="task-check ${it.paid ? 'checked' : ''}" data-toggle-quota="${it.planId}::${it.number}" type="button" aria-label="Marcar cuota pagada">
                         ${it.paid ? '✓' : ''}
                       </button>
-                      <div style="flex:1; min-width:0;">
+                      <div class="flex-1 minw-0">
                         <div style="font-size:13px; font-weight:700; ${it.paid ? 'text-decoration:line-through;' : ''}">${it.accountIcon} ${escapeHTML(it.planName)}</div>
-                        <div style="font-size:11.5px; color:var(--text-secondary);">Cuota ${it.number}/${it.totalInstallments} · Vence ${ctx.formatDateShort(it.dueDate)}${it.interest > 0 ? ` (Int. ${formatCurrency(it.interest)})` : ''}</div>
+                        <div class="fs-11_5 c-secondary">Cuota ${it.number}/${it.totalInstallments} · Vence ${ctx.formatDateShort(it.dueDate)}${it.interest > 0 ? ` (Int. ${formatCurrency(it.interest)})` : ''}</div>
                       </div>
-                      <strong class="num" style="font-size:13.5px;">${formatCurrency(it.payment)}</strong>
+                      <strong class="num fs-13_5">${formatCurrency(it.payment)}</strong>
                     </div>
                   `).join('')}
                 </div>
@@ -1235,20 +1235,20 @@ function renderPlanesSubView(container, ctx) {
             const paidCount = sched.installments.filter((i) => i.paid).length;
             const acc = appState.accounts.find((a) => a.id === plan.accountId);
             return `
-              <article class="card" style="padding:13px;">
-                <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+              <article class="card p-13">
+                <div class="d-flex justify-between items-start gap-8">
                   <div>
-                    <div style="font-weight:760; font-size:14.5px;">${acc?.icon || '💳'} ${escapeHTML(plan.name)}</div>
-                    <div style="font-size:12px; color:var(--text-secondary); margin-top:2px;">
+                    <div class="fw-760 fs-14_5">${acc?.icon || '💳'} ${escapeHTML(plan.name)}</div>
+                    <div class="fs-12 c-secondary mt-2">
                       ${plan.mode === 'unico' ? 'Pago único' : `${plan.months} meses`} · ${plan.annualRate > 0 ? `${plan.annualRate}% anual` : 'Sin intereses'} · ${paidCount}/${sched.installments.length} pagadas
                     </div>
                   </div>
-                  <strong class="num" style="font-size:14.5px;">${formatCurrency(sched.totalPayable)}</strong>
+                  <strong class="num fs-14_5">${formatCurrency(sched.totalPayable)}</strong>
                 </div>
-                <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:8px;">
-                  <button class="link-btn" data-view-plan="${plan.id}" type="button" style="font-size:12px;">Tabla de cuotas</button>
-                  <button class="link-btn" data-edit-plan="${plan.id}" type="button" style="font-size:12px;">Editar</button>
-                  <button class="link-btn text-red" data-del-plan="${plan.id}" type="button" style="font-size:12px;">Eliminar</button>
+                <div class="d-flex gap-8 justify-end mt-8">
+                  <button class="link-btn fs-12" data-view-plan="${plan.id}" type="button">Tabla de cuotas</button>
+                  <button class="link-btn fs-12" data-edit-plan="${plan.id}" type="button">Editar</button>
+                  <button class="link-btn text-red fs-12" data-del-plan="${plan.id}" type="button">Eliminar</button>
                 </div>
               </article>
             `;
@@ -1312,12 +1312,12 @@ function openPlanScheduleModal(ctx, plan) {
       <h2 class="sheet-title">Tabla · ${escapeHTML(plan.name)}</h2>
       <button class="sheet-close" id="close-modal" type="button">✕</button>
     </div>
-    <div class="kpi-grid" style="margin-bottom:12px;">
-      <div class="kpi-card"><div class="kpi-title">Capital</div><div class="kpi-value num" style="font-size:16px;">${formatCurrency(sched.totalPrincipal)}</div></div>
-      <div class="kpi-card"><div class="kpi-title">Intereses</div><div class="kpi-value num text-amber" style="font-size:16px;">${formatCurrency(sched.totalInterest)}</div></div>
+    <div class="kpi-grid mb-12">
+      <div class="kpi-card"><div class="kpi-title">Capital</div><div class="kpi-value num fs-16">${formatCurrency(sched.totalPrincipal)}</div></div>
+      <div class="kpi-card"><div class="kpi-title">Intereses</div><div class="kpi-value num text-amber fs-16">${formatCurrency(sched.totalInterest)}</div></div>
     </div>
     <div class="table-wrap">
-      <table class="balanza-table num" style="min-width:420px;">
+      <table class="balanza-table num minw-420">
         <thead><tr><th>#</th><th>Fecha</th><th>Capital</th><th>Interés</th><th>Cuota</th><th>Saldo</th></tr></thead>
         <tbody>
           ${sched.installments.map((i) => `
@@ -1411,17 +1411,17 @@ function openAmortizationPlanModal(ctx, existing) {
         </div>
 
         ${credits.length > 0 ? `
-          <div style="background:var(--surface-2); border:1px solid var(--border); border-radius:12px; padding:10px; margin-bottom:12px; max-height:150px; overflow-y:auto;">
-            <div class="form-label" style="margin-bottom:6px;">
+          <div class="bg-surface-2 border-1 rounded-12 p-10 mb-12 maxh-150 ovy-auto">
+            <div class="form-label mb-6">
               ${sourceType === 'saldo' ? 'Opcional: marca abonos para EXCLUIRLOS del saldo' : 'Selecciona los abonos a amortizar en conjunto'}
             </div>
             ${credits.map((c) => {
               const checked = sourceType === 'saldo' ? excludedTxIds.has(c.txId) : selectedTxIds.has(c.txId);
               return `
-                <label style="display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:12.5px; padding:4px 0; cursor:pointer;">
-                  <span style="display:flex; align-items:center; gap:7px; min-width:0;">
+                <label class="d-flex items-center justify-between gap-8 fs-12_5 p-4-0 cursor-pointer">
+                  <span class="d-flex items-center gap-7 minw-0">
                     <input type="checkbox" data-pl-tx="${c.txId}" ${checked ? 'checked' : ''} />
-                    <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHTML(c.concept)} (${ctx.formatDateShort(c.date)})</span>
+                    <span class="ov-hidden ellipsis nowrap">${escapeHTML(c.concept)} (${ctx.formatDateShort(c.date)})</span>
                   </span>
                   <strong class="num">${formatCurrency(c.amount)}</strong>
                 </label>
@@ -1586,8 +1586,8 @@ function renderNotificacionesSubView(container, ctx) {
   const alerts = [...(appState.alerts || [])].sort((a, b) => (a.datetime || '').localeCompare(b.datetime || ''));
 
   container.innerHTML = `
-    <div class="btn-row" style="margin-top:0;">
-      <button id="btn-new-alert" class="btn btn-primary btn-sm" style="flex:1" type="button">+ Nueva alerta de Pasivo</button>
+    <div class="btn-row mt-0">
+      <button id="btn-new-alert" class="btn btn-primary btn-sm flex-1" type="button">+ Nueva alerta de Pasivo</button>
       <button id="btn-test-alert-global" class="btn btn-secondary btn-sm" type="button">🔔 Probar</button>
     </div>
 
@@ -1604,21 +1604,21 @@ function renderNotificacionesSubView(container, ctx) {
           const dtPretty = a.datetime ? a.datetime.replace('T', ' · ') : 'Sin fecha';
           return `
             <article class="rule-card ${a.dismissed ? 'paused' : ''}">
-              <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+              <div class="d-flex justify-between items-start gap-8">
                 <div>
-                  <div style="font-size:14.5px; font-weight:750;">🔔 ${escapeHTML(a.title)}</div>
-                  <div style="font-size:12px; color:var(--text-secondary); margin-top:2px;">
+                  <div class="fs-14_5 fw-750">🔔 ${escapeHTML(a.title)}</div>
+                  <div class="fs-12 c-secondary mt-2">
                     ${acc ? `${acc.icon} ${escapeHTML(acc.name)} · ` : ''}${escapeHTML(dtPretty)}
                   </div>
                 </div>
                 ${a.amount ? `<strong class="num text-amber">${formatCurrency(a.amount)}</strong>` : ''}
               </div>
-              ${a.notes ? `<div style="font-size:12px; color:var(--text-muted);">${escapeHTML(a.notes)}</div>` : ''}
-              <div style="display:flex; gap:8px; justify-content:flex-end; flex-wrap:wrap;">
-                <button class="link-btn" data-ics-alert="${a.id}" type="button" style="font-size:12px;">📅 Calendario iPhone</button>
-                <button class="link-btn" data-test-alert="${a.id}" type="button" style="font-size:12px;">🔔 Probar</button>
-                <button class="link-btn" data-edit-alert="${a.id}" type="button" style="font-size:12px;">Editar</button>
-                <button class="link-btn text-red" data-del-alert="${a.id}" type="button" style="font-size:12px;">Eliminar</button>
+              ${a.notes ? `<div class="fs-12 c-muted">${escapeHTML(a.notes)}</div>` : ''}
+              <div class="d-flex gap-8 justify-end flex-wrap">
+                <button class="link-btn fs-12" data-ics-alert="${a.id}" type="button">📅 Calendario iPhone</button>
+                <button class="link-btn fs-12" data-test-alert="${a.id}" type="button">🔔 Probar</button>
+                <button class="link-btn fs-12" data-edit-alert="${a.id}" type="button">Editar</button>
+                <button class="link-btn text-red fs-12" data-del-alert="${a.id}" type="button">Eliminar</button>
               </div>
             </article>
           `;
@@ -1682,7 +1682,7 @@ export function renderInformesView(ctx) {
         <button class="pill ${ui.infSubTab === k ? 'active' : ''}" data-infsub="${k}" type="button">${label}</button>
       `).join('')}
     </div>
-    <div id="inf-sub-container" style="display:flex; flex-direction:column; gap:14px;"></div>
+    <div id="inf-sub-container" class="d-flex flex-col gap-14"></div>
   `;
 
   els.main.querySelectorAll('[data-infsub]').forEach((b) => {
@@ -1725,7 +1725,7 @@ function renderBalanceGeneralHTML(container, ctx) {
     <div class="balance-banner ${bs.isBalanced ? 'balanced' : ''}">
       <div>
         <div class="balance-banner-title">Ecuación Contable: Activo = Pasivo + Capital</div>
-        <div style="font-size:11.5px; color:var(--text-secondary);">Incluye resultado del periodo actual (${formatCurrency(bs.currentPeriodResult)})</div>
+        <div class="fs-11_5 c-secondary">Incluye resultado del periodo actual (${formatCurrency(bs.currentPeriodResult)})</div>
       </div>
       <div class="balance-banner-nums num">
         <div>Activo: <strong>${formatCurrency(bs.totalAssets)}</strong></div>
@@ -1734,8 +1734,8 @@ function renderBalanceGeneralHTML(container, ctx) {
     </div>
 
     <section class="statement-section">
-      <h3 class="section-title" style="margin-bottom:8px; color:var(--accent);">1xx · Activos</h3>
-      ${bs.assets.length === 0 ? '<div style="font-size:13px; color:var(--text-secondary);">Sin activos con saldo.</div>' : bs.assets.map((a) => `
+      <h3 class="section-title mb-8 c-accent">1xx · Activos</h3>
+      ${bs.assets.length === 0 ? '<div class="fs-13 c-secondary">Sin activos con saldo.</div>' : bs.assets.map((a) => `
         <div class="statement-row">
           <span><span class="code-pill">${escapeHTML(a.account.code || '1xx')}</span> ${a.account.icon} ${escapeHTML(a.account.name)}</span>
           <strong class="num">${formatCurrency(a.balance)}</strong>
@@ -1745,15 +1745,15 @@ function renderBalanceGeneralHTML(container, ctx) {
     </section>
 
     <section class="statement-section">
-      <h3 class="section-title" style="margin-bottom:8px; color:var(--amber);">2xx · Pasivos</h3>
-      ${bs.liabilities.length === 0 ? '<div style="font-size:13px; color:var(--text-secondary);">Sin deudas / pasivos con saldo.</div>' : bs.liabilities.map((l) => `
-        <div class="statement-row" style="flex-direction:column; align-items:stretch;">
-          <div style="display:flex; justify-content:space-between;">
+      <h3 class="section-title mb-8 c-amber">2xx · Pasivos</h3>
+      ${bs.liabilities.length === 0 ? '<div class="fs-13 c-secondary">Sin deudas / pasivos con saldo.</div>' : bs.liabilities.map((l) => `
+        <div class="statement-row flex-col items-stretch">
+          <div class="d-flex justify-between">
             <span><span class="code-pill">${escapeHTML(l.account.code || '2xx')}</span> ${l.account.icon} ${escapeHTML(l.account.name)}</span>
             <strong class="num text-amber">${formatCurrency(l.balance)}</strong>
           </div>
           ${l.pendingItems.length > 0 ? `
-            <div style="padding-left:14px; margin-top:4px;">
+            <div class="pl-14 mt-4">
               ${l.pendingItems.map((pi) => `
                 <div class="pending-liab-item"><span>• ${escapeHTML(pi.concept)} (${ctx.formatDateShort(pi.date)})</span><span class="num">${formatCurrency(pi.pendingAmount)}</span></div>
               `).join('')}
@@ -1765,7 +1765,7 @@ function renderBalanceGeneralHTML(container, ctx) {
     </section>
 
     <section class="statement-section">
-      <h3 class="section-title" style="margin-bottom:8px; color:var(--purple);">3xx · Capital Contable</h3>
+      <h3 class="section-title mb-8 c-purple">3xx · Capital Contable</h3>
       ${bs.equity.map((c) => `
         <div class="statement-row">
           <span><span class="code-pill">${escapeHTML(c.account.code || '3xx')}</span> ${c.account.icon} ${escapeHTML(c.account.name)}</span>
@@ -1806,8 +1806,8 @@ function renderEstadoResultadosHTML(container, ctx) {
     </section>
 
     <section class="statement-section">
-      <h3 class="section-title" style="margin-bottom:8px; color:var(--green);">4xx · Ingresos</h3>
-      ${er.incomes.length === 0 ? '<div style="font-size:13px; color:var(--text-secondary);">Sin ingresos en este periodo.</div>' : er.incomes.map((i) => `
+      <h3 class="section-title mb-8 c-green">4xx · Ingresos</h3>
+      ${er.incomes.length === 0 ? '<div class="fs-13 c-secondary">Sin ingresos en este periodo.</div>' : er.incomes.map((i) => `
         <div class="statement-row">
           <span><span class="code-pill">${escapeHTML(i.account.code || '4xx')}</span> ${i.account.icon} ${escapeHTML(i.account.name)}</span>
           <strong class="num text-green">+${formatCurrency(i.balance)}</strong>
@@ -1817,8 +1817,8 @@ function renderEstadoResultadosHTML(container, ctx) {
     </section>
 
     <section class="statement-section">
-      <h3 class="section-title" style="margin-bottom:8px; color:var(--red);">5xx · Gastos</h3>
-      ${er.expenses.length === 0 ? '<div style="font-size:13px; color:var(--text-secondary);">Sin gastos en este periodo.</div>' : er.expenses.map((e) => `
+      <h3 class="section-title mb-8 c-red">5xx · Gastos</h3>
+      ${er.expenses.length === 0 ? '<div class="fs-13 c-secondary">Sin gastos en este periodo.</div>' : er.expenses.map((e) => `
         <div class="statement-row">
           <span><span class="code-pill">${escapeHTML(e.account.code || '5xx')}</span> ${e.account.icon} ${escapeHTML(e.account.name)}</span>
           <strong class="num text-red">-${formatCurrency(e.balance)}</strong>
@@ -1842,15 +1842,15 @@ function renderCierreYHistoricoHTML(container, ctx) {
 
   container.innerHTML = `
     <section class="card">
-      <h2 class="section-title" style="margin-bottom:6px;">🔒 Cierre / Corte de Periodo</h2>
-      <p style="font-size:13px; color:var(--text-secondary); margin:0 0 12px; line-height:1.45;">
+      <h2 class="section-title mb-6">🔒 Cierre / Corte de Periodo</h2>
+      <p class="fs-13 c-secondary m-0-0-12 lh-1_45">
         Salda en <strong>$0.00</strong> todas tus cuentas de Ingresos (4xx) y Gastos (5xx) transfiriendo la utilidad o pérdida a <strong>[302] Utilidad o Pérdida Ej. Anteriores</strong>, archiva el periodo y abre el nuevo con tus saldos iniciales y partidas pendientes de Pasivo sin duplicar.
       </p>
-      <div class="form-group" style="margin-bottom:10px;">
+      <div class="form-group mb-10">
         <label class="form-label" for="close-label">Nombre del ejercicio a cerrar</label>
         <input id="close-label" class="input" type="text" placeholder="Ej. Noviembre 2026 o Ejercicio 2026" value="${escapeHTML(ctx.formatMonthLabel(getCurrentMonthISO()))}" />
       </div>
-      <button id="btn-exec-close" class="btn btn-primary" type="button" ${appState.transactions.length === 0 ? 'disabled style="opacity:0.5;"' : ''}>
+      <button id="btn-exec-close" class="btn btn-primary op-50" type="button" ${appState.transactions.length === 0 ? 'disabled' : ''}>
         🔒 Ejecutar cierre de periodo (${appState.transactions.length} asientos)
       </button>
     </section>
@@ -1866,7 +1866,7 @@ function renderCierreYHistoricoHTML(container, ctx) {
           <p class="empty-desc">Cuando ejecutes un cierre de periodo, aquí podrás consultar el Balance General oficial y las pólizas archivadas de cada ejercicio.</p>
         </div>
       ` : `
-        <select id="closed-period-select" class="select" style="margin-bottom:12px;">
+        <select id="closed-period-select" class="select mb-12">
           ${closed.map((p) => `<option value="${p.id}" ${p.id === selectedPeriod?.id ? 'selected' : ''}>${escapeHTML(p.label)} (${p.closedAt}) · ${p.archivedCount} pólizas</option>`).join('')}
         </select>
 
@@ -1906,11 +1906,11 @@ function renderClosedPeriodOfficialDocHTML(period, ctx) {
   const bs = period.balanceSheet;
   const er = period.incomeStatement;
   return `
-    <div style="display:flex; flex-direction:column; gap:12px;">
+    <div class="d-flex flex-col gap-12">
       <div class="balance-banner ${bs.isBalanced ? 'balanced' : ''}">
         <div>
           <div class="balance-banner-title">🏛️ Balance Oficial · ${escapeHTML(period.label)}</div>
-          <div style="font-size:11.5px; color:var(--text-secondary);">Cerrado el ${period.closedAt} · Activo = Pasivo + Capital</div>
+          <div class="fs-11_5 c-secondary">Cerrado el ${period.closedAt} · Activo = Pasivo + Capital</div>
         </div>
         <div class="balance-banner-nums num">
           <div>Activo: <strong>${formatCurrency(bs.totalAssets)}</strong></div>
@@ -1919,40 +1919,40 @@ function renderClosedPeriodOfficialDocHTML(period, ctx) {
       </div>
 
       <section class="statement-section">
-        <h3 class="section-title" style="margin-bottom:6px;">Activo (${formatCurrency(bs.totalAssets)})</h3>
-        ${bs.assets.map((a) => `<div class="statement-row"><span>${escapeHTML(a.account.code || '')} ${escapeHTML(a.account.name)}</span><strong class="num">${formatCurrency(a.balance)}</strong></div>`).join('') || '<div style="font-size:12.5px; color:var(--text-secondary);">$0.00</div>'}
-        <h3 class="section-title" style="margin:12px 0 6px;">Pasivo (${formatCurrency(bs.totalLiabilities)})</h3>
+        <h3 class="section-title mb-6">Activo (${formatCurrency(bs.totalAssets)})</h3>
+        ${bs.assets.map((a) => `<div class="statement-row"><span>${escapeHTML(a.account.code || '')} ${escapeHTML(a.account.name)}</span><strong class="num">${formatCurrency(a.balance)}</strong></div>`).join('') || '<div class="fs-12_5 c-secondary">$0.00</div>'}
+        <h3 class="section-title m-12-0-6">Pasivo (${formatCurrency(bs.totalLiabilities)})</h3>
         ${bs.liabilities.map((l) => `
-          <div class="statement-row" style="flex-direction:column; align-items:stretch;">
-            <div style="display:flex; justify-content:space-between;"><span>${escapeHTML(l.account.code || '')} ${escapeHTML(l.account.name)}</span><strong class="num text-amber">${formatCurrency(l.balance)}</strong></div>
-            ${(l.pendingItems || []).map((pi) => `<div class="pending-liab-item" style="padding-left:10px;"><span>• ${escapeHTML(pi.concept)}</span><span class="num">${formatCurrency(pi.pendingAmount)}</span></div>`).join('')}
+          <div class="statement-row flex-col items-stretch">
+            <div class="d-flex justify-between"><span>${escapeHTML(l.account.code || '')} ${escapeHTML(l.account.name)}</span><strong class="num text-amber">${formatCurrency(l.balance)}</strong></div>
+            ${(l.pendingItems || []).map((pi) => `<div class="pending-liab-item pl-10"><span>• ${escapeHTML(pi.concept)}</span><span class="num">${formatCurrency(pi.pendingAmount)}</span></div>`).join('')}
           </div>
-        `).join('') || '<div style="font-size:12.5px; color:var(--text-secondary);">$0.00</div>'}
-        <h3 class="section-title" style="margin:12px 0 6px;">Capital Contable (${formatCurrency(bs.totalEquity)})</h3>
+        `).join('') || '<div class="fs-12_5 c-secondary">$0.00</div>'}
+        <h3 class="section-title m-12-0-6">Capital Contable (${formatCurrency(bs.totalEquity)})</h3>
         ${bs.equity.map((c) => `<div class="statement-row"><span>${escapeHTML(c.account.code || '')} ${escapeHTML(c.account.name)}</span><strong class="num">${formatCurrency(c.balance)}</strong></div>`).join('')}
       </section>
 
       <section class="statement-section">
-        <h3 class="section-title" style="margin-bottom:6px;">Anexo: Cuentas de resultados canceladas en $0.00</h3>
-        <div style="font-size:12px; color:var(--text-secondary); margin-bottom:6px;">Resultado transferido a Capital: <strong class="num">${er.netResult >= 0 ? '+' : ''}${formatCurrency(er.netResult)}</strong></div>
+        <h3 class="section-title mb-6">Anexo: Cuentas de resultados canceladas en $0.00</h3>
+        <div class="fs-12 c-secondary mb-6">Resultado transferido a Capital: <strong class="num">${er.netResult >= 0 ? '+' : ''}${formatCurrency(er.netResult)}</strong></div>
         ${(period.zeroedResultAccounts || []).map((z) => `
           <div class="statement-row">
             <span>${escapeHTML(z.code || '')} ${escapeHTML(z.name)}</span>
-            <span class="num" style="font-size:12px; color:var(--text-secondary);">Antes: ${formatCurrency(z.finalBeforeClose)} → <strong class="text-green">$0.00</strong></span>
+            <span class="num fs-12 c-secondary">Antes: ${formatCurrency(z.finalBeforeClose)} → <strong class="text-green">$0.00</strong></span>
           </div>
-        `).join('') || '<div style="font-size:12.5px; color:var(--text-secondary);">Sin cuentas de resultados.</div>'}
+        `).join('') || '<div class="fs-12_5 c-secondary">Sin cuentas de resultados.</div>'}
       </section>
 
-      <details class="card" style="padding:12px 14px;">
-        <summary style="font-weight:750; font-size:13.5px; cursor:pointer;">📄 Ver pólizas archivadas (${period.archivedTransactions?.length || 0})</summary>
-        <div class="list-stack" style="margin-top:10px;">
+      <details class="card p-12-14">
+        <summary class="fw-750 fs-13_5 cursor-pointer">📄 Ver pólizas archivadas (${period.archivedTransactions?.length || 0})</summary>
+        <div class="list-stack mt-10">
           ${(period.archivedTransactions || []).map((tx) => `
-            <div class="account-manage-item" style="flex-direction:column; align-items:stretch;">
-              <div style="display:flex; justify-content:space-between; font-size:13px;">
+            <div class="account-manage-item flex-col items-stretch">
+              <div class="d-flex justify-between fs-13">
                 <strong>${escapeHTML(tx.concept)}</strong>
                 <strong class="num">${formatCurrency(tx.amount)}</strong>
               </div>
-              <div style="font-size:11.5px; color:var(--text-muted);">${tx.date} · ${tx.kind}</div>
+              <div class="fs-11_5 c-muted">${tx.date} · ${tx.kind}</div>
             </div>
           `).join('')}
         </div>
@@ -2023,7 +2023,7 @@ export function renderProyeccionView(ctx) {
         <div class="week-nav-range">${escapeHTML(ctx.formatMonthLabel(monthISO))}</div>
         <div class="week-nav-sub">
           <span class="week-badge">${isCurrMonth ? 'Mes actual' : 'Proyección mensual'}</span>
-          ${!isCurrMonth ? `<button id="proj-month-now" class="link-btn" style="font-size:11.5px; padding:0;" type="button">Ir a hoy</button>` : ''}
+          ${!isCurrMonth ? `<button id="proj-month-now" class="link-btn fs-11_5 p-0" type="button">Ir a hoy</button>` : ''}
         </div>
       </div>
       <button id="proj-month-next" class="week-nav-btn" type="button" aria-label="Mes siguiente">›</button>
@@ -2101,20 +2101,20 @@ export function renderProyeccionView(ctx) {
         }).join('')}
       </div>
       <div class="cal-legend">
-        <span><span class="legend-dot" style="background:var(--green);"></span>Entra</span>
-        <span><span class="legend-dot" style="background:var(--red);"></span>Sale</span>
-        <span><span class="legend-dot" style="background:var(--purple);"></span>Proyectado</span>
-        <span><span class="legend-dot" style="background:rgba(220,38,38,0.45);"></span>Saldo negativo</span>
+        <span><span class="legend-dot bg-green"></span>Entra</span>
+        <span><span class="legend-dot bg-red"></span>Sale</span>
+        <span><span class="legend-dot bg-purple"></span>Proyectado</span>
+        <span><span class="legend-dot bg-red-45"></span>Saldo negativo</span>
       </div>
     </section>
 
-    <section class="card" style="padding:14px;">
-      <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; margin-bottom:10px;">
+    <section class="card p-14">
+      <div class="d-flex justify-between items-start gap-8 mb-10">
         <div>
-          <div style="font-size:15.5px; font-weight:800;">
+          <div class="fs-15_5 fw-800">
             📅 ${ctx.formatDateShort(selectedDay.date)}${selectedDay.isToday ? ' · Hoy' : selectedDay.isPast ? ' · Pasado' : ' · Futuro'}
           </div>
-          <div style="font-size:12px; color:var(--text-secondary); margin-top:2px;">
+          <div class="fs-12 c-secondary mt-2">
             Inicio del día: <strong class="num">${formatCurrency(selectedDay.startBalance)}</strong> → Cierre:
             <strong class="num ${selectedDay.endBalance < 0 ? 'text-red' : 'text-green'}">${formatCurrency(selectedDay.endBalance)}</strong>
           </div>
@@ -2124,40 +2124,40 @@ export function renderProyeccionView(ctx) {
           : ''}
       </div>
 
-      <div class="btn-row" style="margin:0 0 12px;">
-        <button id="btn-day-add-in" class="btn btn-secondary btn-sm" style="flex:1; color:var(--green); border-color:rgba(22,163,74,0.3);" type="button">+ Ingreso este día</button>
-        <button id="btn-day-add-out" class="btn btn-secondary btn-sm" style="flex:1; color:var(--red); border-color:rgba(220,38,38,0.3);" type="button">+ Gasto este día</button>
+      <div class="btn-row m-0-0-12">
+        <button id="btn-day-add-in" class="btn btn-secondary btn-sm flex-1 c-green bc-green-30" type="button">+ Ingreso este día</button>
+        <button id="btn-day-add-out" class="btn btn-secondary btn-sm flex-1 c-red bc-red-30" type="button">+ Gasto este día</button>
       </div>
 
       ${selectedDay.entries.length === 0 ? `
-        <div style="text-align:center; padding:12px 6px; color:var(--text-secondary); font-size:13px;">
+        <div class="text-center p-12-6 c-secondary fs-13">
           Sin movimientos reales ni proyectados este día.<br>
-          <span style="font-size:12px; color:var(--text-muted);">Agrega un ingreso futuro o un gasto planeado/pasado con los botones de arriba.</span>
+          <span class="fs-12 c-muted">Agrega un ingreso futuro o un gasto planeado/pasado con los botones de arriba.</span>
         </div>
       ` : `
-        <div class="list-stack" style="gap:8px;">
+        <div class="list-stack gap-8">
           ${selectedDay.entries.map((e) => {
             const isIn = e.kind === 'ingreso';
             const isManual = e.source === 'proyeccion';
             return `
-              <div class="account-manage-item" style="flex-direction:column; align-items:stretch; gap:6px; padding:10px 12px;">
-                <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
-                  <div style="min-width:0;">
-                    <div style="font-size:13.5px; font-weight:740; display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+              <div class="account-manage-item flex-col items-stretch gap-6 p-10-12">
+                <div class="d-flex justify-between items-start gap-8">
+                  <div class="minw-0">
+                    <div class="fs-13_5 fw-740 d-flex items-center gap-6 flex-wrap">
                       <span>${isIn ? '↑' : '↓'} ${escapeHTML(e.concept)}</span>
                       <span class="cal-source-pill ${e.source}">${sourceLabels[e.source] || e.source}</span>
                     </div>
-                    ${e.notes ? `<div style="font-size:11.5px; color:var(--text-muted); margin-top:2px;">${escapeHTML(e.notes)}</div>` : ''}
+                    ${e.notes ? `<div class="fs-11_5 c-muted mt-2">${escapeHTML(e.notes)}</div>` : ''}
                   </div>
-                  <strong class="num ${isIn ? 'text-green' : 'text-red'}" style="font-size:14px; white-space:nowrap;">
+                  <strong class="num ${isIn ? 'text-green' : 'text-red'} fs-14 nowrap">
                     ${isIn ? '+' : '-'}${formatCurrency(e.amount)}
                   </strong>
                 </div>
                 ${isManual ? `
-                  <div style="display:flex; gap:10px; justify-content:flex-end; border-top:1px solid var(--border); padding-top:6px;">
-                    <button class="link-btn text-green" data-cf-real="${e.cashflowItemId}" type="button" style="font-size:12px; padding:1px 4px;">✓ Hacer real</button>
-                    <button class="link-btn" data-cf-edit="${e.cashflowItemId}" type="button" style="font-size:12px; padding:1px 4px;">Editar</button>
-                    <button class="link-btn text-red" data-cf-del="${e.cashflowItemId}" type="button" style="font-size:12px; padding:1px 4px;">Eliminar</button>
+                  <div class="d-flex gap-10 justify-end bt-1 pt-6">
+                    <button class="link-btn text-green fs-12 p-1-4" data-cf-real="${e.cashflowItemId}" type="button">✓ Hacer real</button>
+                    <button class="link-btn fs-12 p-1-4" data-cf-edit="${e.cashflowItemId}" type="button">Editar</button>
+                    <button class="link-btn text-red fs-12 p-1-4" data-cf-del="${e.cashflowItemId}" type="button">Eliminar</button>
                   </div>
                 ` : ''}
               </div>
@@ -2173,9 +2173,9 @@ export function renderProyeccionView(ctx) {
         <button id="btn-proj-add-any" class="link-btn" type="button">+ Agregar</button>
       </div>
       ${manualMonthItems.length === 0 ? `
-        <div class="card" style="text-align:center; padding:16px; color:var(--text-secondary); font-size:13px;">
+        <div class="card text-center p-16 c-secondary fs-13">
           Aún no agregas proyecciones manuales en ${escapeHTML(ctx.formatMonthLabel(monthISO))}.<br>
-          <span style="font-size:12px; color:var(--text-muted);">Usa el calendario para simular quincenas, becas, ventas o gastos que vienen (o gastos pasados que quieras incluir en tu simulación).</span>
+          <span class="fs-12 c-muted">Usa el calendario para simular quincenas, becas, ventas o gastos que vienen (o gastos pasados que quieras incluir en tu simulación).</span>
         </div>
       ` : `
         <div class="list-stack">
@@ -2305,7 +2305,7 @@ function openCustomStartBalanceModal(ctx, currentOpening, realLiquidBalance) {
       <h2 class="sheet-title">⚙️ Saldo inicial del mes</h2>
       <button class="sheet-close" id="close-modal" type="button">✕</button>
     </div>
-    <p style="font-size:13px; color:var(--text-secondary); margin:0 0 12px; line-height:1.45;">
+    <p class="fs-13 c-secondary m-0-0-12 lh-1_45">
       Por defecto, BalanceT calcula tu saldo inicial con tu dinero líquido real (Efectivo y Bancos, sin contar GBM+). Tu saldo líquido real hoy es <strong class="num">${formatCurrency(realLiquidBalance)}</strong>.<br><br>
       Si quieres hacer una simulación ("¿qué pasa si empiezo el mes con $X?"), escribe un monto abajo:
     </p>
@@ -2315,8 +2315,8 @@ function openCustomStartBalanceModal(ctx, currentOpening, realLiquidBalance) {
         <input id="sim-start-val" class="input amount-input num" type="number" inputmode="decimal" step="0.01" required value="${isCustom ? ui.projCustomStart : currentOpening}" />
       </div>
       <div class="btn-row">
-        ${isCustom ? `<button id="btn-sim-reset" class="btn btn-secondary" style="flex:1" type="button">Usar real automático</button>` : ''}
-        <button class="btn btn-primary" style="flex:1" type="submit">Aplicar simulación</button>
+        ${isCustom ? `<button id="btn-sim-reset" class="btn btn-secondary flex-1" type="button">Usar real automático</button>` : ''}
+        <button class="btn btn-primary flex-1" type="submit">Aplicar simulación</button>
       </div>
     </form>
   `;
@@ -2357,7 +2357,7 @@ export function openCashflowItemModal(ctx, existing = null, defaultDate = null, 
         <button class="sheet-close" id="close-modal" type="button">✕</button>
       </div>
 
-      <div class="segmented" style="margin-bottom:14px;">
+      <div class="segmented mb-14">
         <button class="seg-btn ${kind === 'ingreso' ? 'active' : ''}" data-cfkind="ingreso" type="button">↑ Ingreso (Entra)</button>
         <button class="seg-btn ${kind === 'gasto' ? 'active' : ''}" data-cfkind="gasto" type="button">↓ Gasto (Sale)</button>
       </div>
@@ -2379,12 +2379,12 @@ export function openCashflowItemModal(ctx, existing = null, defaultDate = null, 
           <label class="form-label" for="cf-notes">Notas (opcional)</label>
           <input id="cf-notes" class="input" type="text" placeholder="Ej. Estimado, pendiente confirmar..." value="${escapeHTML(notesVal)}" />
         </div>
-        <p style="font-size:12px; color:var(--text-secondary); margin:0 0 12px; line-height:1.4;">
+        <p class="fs-12 c-secondary m-0-0-12 lh-1_4">
           Esto solo afecta tu calendario de <strong>Proyección</strong> y no modifica tus Cuentas T reales hasta que toques <strong>✓ Hacer real</strong>.
         </p>
         <div class="btn-row">
           ${isEdit ? `<button id="btn-cf-modal-del" class="btn btn-danger" type="button">Eliminar</button>` : ''}
-          <button class="btn btn-primary" style="flex:1" type="submit">${isEdit ? 'Guardar cambios' : 'Agregar a proyección'}</button>
+          <button class="btn btn-primary flex-1" type="submit">${isEdit ? 'Guardar cambios' : 'Agregar a proyección'}</button>
         </div>
       </form>
     `;

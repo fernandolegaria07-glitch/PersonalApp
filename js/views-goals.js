@@ -52,7 +52,7 @@ export function renderMetasView(ctx) {
 
   els.main.innerHTML = `
     <div class="search-bar">
-      <button id="btn-new-goal" class="btn btn-primary btn-sm" style="flex:1;" type="button">+ Nueva meta</button>
+      <button id="btn-new-goal" class="btn btn-primary btn-sm flex-1" type="button">+ Nueva meta</button>
     </div>
 
     ${status.length === 0 ? `
@@ -66,16 +66,16 @@ export function renderMetasView(ctx) {
         <button id="btn-first-goal" class="btn btn-primary btn-sm" type="button">+ Crear mi primera meta</button>
       </div>
     ` : `
-      <section class="card hero-card" style="background: linear-gradient(140deg, #3b0764 0%, #7c3aed 55%, #db2777 100%);">
+      <section class="card hero-card hero-bg-metas">
         <div class="report-hero-top">
           <div class="hero-label">Llevas ahorrado para tus metas</div>
           <div class="savings-pill">${totalPct}%</div>
         </div>
-        <div class="report-hero-amount num">${formatCurrency(totalSaved)} <span style="font-size:15px; opacity:0.8; font-weight:600;">/ ${formatCurrency(totalTarget)}</span></div>
-        <div class="progress-bar-track" style="background:rgba(255,255,255,0.2); margin:4px 0 10px;">
+        <div class="report-hero-amount num">${formatCurrency(totalSaved)} <span class="fs-15 op-80 fw-600">/ ${formatCurrency(totalTarget)}</span></div>
+        <div class="progress-bar-track bg-white-20 m-4-0-10">
           <div style="height:100%; border-radius:999px; width:${Math.min(100, totalPct)}%; background:#fff;"></div>
         </div>
-        <div style="font-size:12.5px; opacity:0.92;">
+        <div class="fs-12_5 op-92">
           ${active.length === 0
             ? '🎉 ¡Cumpliste todas tus metas!'
             : totalMonthly > 0
@@ -88,7 +88,7 @@ export function renderMetasView(ctx) {
         ${status.map((g, idx) => renderGoalCardHTML(g, idx, status.length, ctx)).join('')}
       </div>
 
-      <p style="font-size:11.5px; color:var(--text-secondary); line-height:1.5; margin:4px 2px 0;">
+      <p class="fs-11_5 c-secondary lh-1_5 m-4-2-0">
         ℹ️ Con una cuenta ligada, tu avance es el saldo de esa cuenta; si varias metas comparten cuenta, el saldo
         se reparte en el orden de la lista (usa ↑ ↓ para cambiar la prioridad). "Tu ritmo" es lo que depositaste en
         esa cuenta los últimos 3 meses, sin contar rendimientos.
@@ -127,9 +127,9 @@ function renderGoalCardHTML(g, idx, total, ctx) {
   const lines = [];
 
   if (g.done) {
-    lines.push('<span class="text-green" style="font-weight:750;">🎉 ¡Meta cumplida!</span>');
+    lines.push('<span class="text-green fw-750">🎉 ¡Meta cumplida!</span>');
   } else {
-    if (g.overdue) lines.push(`<span class="text-amber" style="font-weight:700;">⏰ Se pasó la fecha (${fmtDate(g.targetDate)}). Te faltan ${formatCurrency(g.missing)}.</span>`);
+    if (g.overdue) lines.push(`<span class="text-amber fw-700">⏰ Se pasó la fecha (${fmtDate(g.targetDate)}). Te faltan ${formatCurrency(g.missing)}.</span>`);
     else if (g.monthlyNeeded !== null) {
       lines.push(`Aparta <strong class="num">${formatCurrency(g.monthlyNeeded)}</strong> al mes para llegar el ${fmtDate(g.targetDate)} (${fmtMonths(g.monthsLeft)}).`);
       if (g.yieldUntilDate >= 1) lines.push(`🌱 Lo que ya ahorraste gana ≈ ${formatCurrency(g.yieldUntilDate)} solo, a ${g.annualRate}% anual.`);
@@ -153,11 +153,11 @@ function renderGoalCardHTML(g, idx, total, ctx) {
   }
 
   return `
-    <article class="card" style="padding:14px;">
-      <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
-        <div style="min-width:0;">
-          <div style="font-weight:780; font-size:15px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHTML(g.icon)} ${escapeHTML(g.name)}</div>
-          <div style="font-size:12px; color:var(--text-secondary); margin-top:2px;">
+    <article class="card p-14">
+      <div class="d-flex justify-between items-start gap-8">
+        <div class="minw-0">
+          <div class="fw-780 fs-15 ov-hidden ellipsis nowrap">${escapeHTML(g.icon)} ${escapeHTML(g.name)}</div>
+          <div class="fs-12 c-secondary mt-2">
             ${g.account ? `En ${escapeHTML(g.account.icon || '')} ${escapeHTML(g.account.name)}` : g.accountId ? '⚠️ La cuenta ligada ya no existe' : 'A mano (sin cuenta)'}
             ${g.targetDate ? ` · para el ${fmtDate(g.targetDate)}` : ''}
             ${g.sharedAccount ? ` · prioridad #${idx + 1}` : ''}
@@ -166,24 +166,24 @@ function renderGoalCardHTML(g, idx, total, ctx) {
         <span class="num" style="font-weight:820; font-size:14px; color:${barColor};">${g.pct}%</span>
       </div>
 
-      <div class="progress-bar-track" style="height:10px; margin:10px 0 6px;" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${g.pct}" aria-label="Avance de ${escapeHTML(g.name)}">
+      <div class="progress-bar-track h-10 m-10-0-6" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${g.pct}" aria-label="Avance de ${escapeHTML(g.name)}">
         <div style="height:100%; border-radius:999px; width:${g.pct}%; background:${barColor};"></div>
       </div>
-      <div style="display:flex; justify-content:space-between; font-size:12.5px; color:var(--text-secondary);">
-        <span><strong class="num" style="color:var(--text);">${formatCurrency(g.saved)}</strong> de ${formatCurrency(g.targetAmount)}</span>
-        ${g.done ? '' : `<span>Faltan <strong class="num" style="color:var(--text);">${formatCurrency(g.missing)}</strong></span>`}
+      <div class="d-flex justify-between fs-12_5 c-secondary">
+        <span><strong class="num c-text">${formatCurrency(g.saved)}</strong> de ${formatCurrency(g.targetAmount)}</span>
+        ${g.done ? '' : `<span>Faltan <strong class="num c-text">${formatCurrency(g.missing)}</strong></span>`}
       </div>
 
-      ${lines.length ? `<div style="font-size:12.5px; line-height:1.5; margin-top:8px; display:flex; flex-direction:column; gap:3px;">${lines.map((l) => `<div>${l}</div>`).join('')}</div>` : ''}
+      ${lines.length ? `<div class="fs-12_5 lh-1_5 mt-8 d-flex flex-col gap-3">${lines.map((l) => `<div>${l}</div>`).join('')}</div>` : ''}
 
-      <div style="display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; align-items:center;">
+      <div class="d-flex flex-wrap gap-6 mt-10 items-center">
         ${g.done ? '' : `<button class="preset-chip" data-goal-add="${g.id}" type="button">➕ ${g.account ? 'Depositar' : 'Aportar'}</button>`}
         <button class="preset-chip" data-goal-edit="${g.id}" type="button">✏️ Editar</button>
         ${total > 1 ? `
           <button class="preset-chip" data-goal-up="${g.id}" type="button" ${idx === 0 ? 'disabled' : ''} aria-label="Subir prioridad">↑</button>
           <button class="preset-chip" data-goal-down="${g.id}" type="button" ${idx === total - 1 ? 'disabled' : ''} aria-label="Bajar prioridad">↓</button>
         ` : ''}
-        <button class="link-btn text-red" data-goal-del="${g.id}" type="button" style="font-size:12px; margin-left:auto;">Eliminar</button>
+        <button class="link-btn text-red fs-12 ml-auto" data-goal-del="${g.id}" type="button">Eliminar</button>
       </div>
     </article>
   `;
@@ -198,19 +198,19 @@ export function renderGoalsSummaryHTML(appState, escapeHTML) {
   const status = computeGoalsStatus(goals, appState.accounts, appState.transactions, getTodayISO()).filter((g) => !g.done).slice(0, 3);
   if (status.length === 0) return '';
   return `
-    <section class="card" style="padding:14px;">
-      <div class="section-head" style="margin-bottom:8px;">
+    <section class="card p-14">
+      <div class="section-head mb-8">
         <h3 class="section-title">🏁 Metas de ahorro</h3>
-        <button id="go-metas" class="link-btn" type="button" style="font-size:13px;">Ver todas →</button>
+        <button id="go-metas" class="link-btn fs-13" type="button">Ver todas →</button>
       </div>
-      <div style="display:flex; flex-direction:column; gap:10px;">
+      <div class="d-flex flex-col gap-10">
         ${status.map((g) => `
           <div>
-            <div style="display:flex; justify-content:space-between; font-size:13px; gap:8px;">
-              <span style="font-weight:700; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHTML(g.icon)} ${escapeHTML(g.name)}</span>
-              <span class="num" style="color:var(--text-secondary);">${formatCurrency(g.saved)} / ${formatCurrency(g.targetAmount)}</span>
+            <div class="d-flex justify-between fs-13 gap-8">
+              <span class="fw-700 ov-hidden ellipsis nowrap">${escapeHTML(g.icon)} ${escapeHTML(g.name)}</span>
+              <span class="num c-secondary">${formatCurrency(g.saved)} / ${formatCurrency(g.targetAmount)}</span>
             </div>
-            <div class="progress-bar-track" style="height:7px; margin-top:5px;">
+            <div class="progress-bar-track h-7 mt-5">
               <div style="height:100%; border-radius:999px; width:${g.pct}%; background:${g.onTrack === false || g.overdue ? '#f59e0b' : 'var(--accent)'};"></div>
             </div>
           </div>
@@ -246,7 +246,7 @@ function openGoalModal(ctx, existing) {
       <div class="form-group">
         <span class="form-label">Ícono</span>
         <div class="preset-chips" role="radiogroup" aria-label="Ícono de la meta">
-          ${GOAL_ICONS.map((ic) => `<button class="preset-chip ${ic === icon ? 'active' : ''}" data-goal-icon="${ic}" type="button" role="radio" aria-checked="${ic === icon}" style="font-size:18px; padding:4px 10px;">${ic}</button>`).join('')}
+          ${GOAL_ICONS.map((ic) => `<button class="preset-chip ${ic === icon ? 'active' : ''} fs-18 p-4-10" data-goal-icon="${ic}" type="button" role="radio" aria-checked="${ic === icon}">${ic}</button>`).join('')}
         </div>
       </div>
       <div class="form-row">
@@ -265,13 +265,13 @@ function openGoalModal(ctx, existing) {
           ${accounts.map((a) => `<option value="${a.id}" ${a.id === defaultAccount ? 'selected' : ''}>${escapeHTML(accountOptionLabel(a, today))}</option>`).join('')}
           <option value="" ${defaultAccount === '' ? 'selected' : ''}>✍️ A mano (sin cuenta)</option>
         </select>
-        <small style="color:var(--text-secondary);">Recomendado: una cuenta que rinda (Mercado Pago, DiDi…). El avance se calcula solo con su saldo.</small>
+        <small class="c-secondary">Recomendado: una cuenta que rinda (Mercado Pago, DiDi…). El avance se calcula solo con su saldo.</small>
       </div>
       <div id="gl-manual-wrap" class="form-group" style="${defaultAccount ? 'display:none;' : ''}">
         <label class="form-label" for="gl-manual">Lo que ya llevas ($)</label>
         <input id="gl-manual" class="input num" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00" value="${existing?.manualSaved || ''}" />
       </div>
-      <p id="gl-error" class="text-red" style="font-size:12.5px; margin:0 0 8px;"></p>
+      <p id="gl-error" class="text-red fs-12_5 m-0-0-8"></p>
       <button class="btn btn-primary" type="submit">${isEdit ? 'Guardar cambios' : 'Crear meta'}</button>
     </form>
   `;
@@ -336,7 +336,7 @@ function openContributionModal(ctx, goal) {
       <div class="form-group">
         <label class="form-label" for="ct-amount">Monto ($)</label>
         <input id="ct-amount" class="input amount-input num" type="number" inputmode="decimal" step="0.01" ${account ? 'min="0.01"' : ''} required placeholder="0.00" />
-        ${account ? '' : '<small style="color:var(--text-secondary);">Usa un número negativo si sacaste dinero de esta meta.</small>'}
+        ${account ? '' : '<small class="c-secondary">Usa un número negativo si sacaste dinero de esta meta.</small>'}
       </div>
       ${account ? `
         <div class="form-group">
@@ -345,11 +345,11 @@ function openContributionModal(ctx, goal) {
             ${sources.map((a) => `<option value="${a.id}" ${a.id === defaultSource ? 'selected' : ''}>${escapeHTML(`${a.icon || ''} ${a.name}`)}</option>`).join('')}
           </select>
         </div>
-        <p style="font-size:11.5px; color:var(--text-secondary); margin:0 0 10px;">
+        <p class="fs-11_5 c-secondary m-0-0-10">
           Se registra en Cuentas T como transferencia a ${escapeHTML(account.name)}. Haz también el depósito en tu app.
         </p>
       ` : ''}
-      <p id="ct-error" class="text-red" style="font-size:12.5px; margin:0 0 8px;"></p>
+      <p id="ct-error" class="text-red fs-12_5 m-0-0-8"></p>
       <button class="btn btn-primary" type="submit">${account ? 'Depositar' : 'Guardar'}</button>
     </form>
   `;

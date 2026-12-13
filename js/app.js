@@ -599,10 +599,10 @@ function openRestoreConfirmModal(parsed) {
       <h2 class="sheet-title">⚠️ Confirmar restauración</h2>
       <button class="sheet-close" id="close-modal" type="button">✕</button>
     </div>
-    <p style="font-size:13.5px; color:var(--text-secondary); margin:0 0 12px; line-height:1.45;">
+    <p class="fs-13_5 c-secondary m-0-0-12 lh-1_45">
       Al restaurar este respaldo <strong>se reemplazarán todos tus datos actuales</strong> por el contenido del archivo:
     </p>
-    <div class="card" style="background:var(--surface-2); padding:12px; margin-bottom:14px; font-size:12.5px; line-height:1.6;">
+    <div class="card bg-surface-2 p-12 mb-14 fs-12_5 lh-1_6">
       <div>• <strong>${s.accounts}</strong> cuentas contables</div>
       <div>• <strong>${s.transactions}</strong> asientos activos · <strong>${s.closedPeriods}</strong> ejercicios cerrados</div>
       <div>• <strong>${s.budgets}</strong> presupuestos · <strong>${s.recurringRules}</strong> reglas recurrentes</div>
@@ -610,8 +610,8 @@ function openRestoreConfirmModal(parsed) {
       <div>• <strong>${s.investments}</strong> inversiones · <strong>${s.tasks}</strong> tareas</div>
     </div>
     <div class="btn-row">
-      <button id="btn-cancel-restore" class="btn btn-secondary" style="flex:1" type="button">Cancelar</button>
-      <button id="btn-confirm-restore" class="btn btn-danger" style="flex:1" type="button">Sí, reemplazar y restaurar</button>
+      <button id="btn-cancel-restore" class="btn btn-secondary flex-1" type="button">Cancelar</button>
+      <button id="btn-confirm-restore" class="btn btn-danger flex-1" type="button">Sí, reemplazar y restaurar</button>
     </div>
   `;
   document.getElementById('close-modal').addEventListener('click', closeModal);
@@ -851,20 +851,20 @@ function renderResumen() {
     ${priceAlertHits.length > 0 ? `
       <div id="go-price-alerts-banner" class="alert-banner-card overdue" role="button" tabindex="0">
         <div>
-          <div style="font-weight:750; font-size:13.5px;">📈 ${priceAlertHits.length} ${priceAlertHits.length === 1 ? 'alerta de precio activada' : 'alertas de precio activadas'}</div>
-          <div style="font-size:12px; color:var(--text-secondary); margin-top:2px;">${escapeHTML(priceAlertHits[0].message)}</div>
+          <div class="fw-750 fs-13_5">📈 ${priceAlertHits.length} ${priceAlertHits.length === 1 ? 'alerta de precio activada' : 'alertas de precio activadas'}</div>
+          <div class="fs-12 c-secondary mt-2">${escapeHTML(priceAlertHits[0].message)}</div>
         </div>
-        <span style="font-weight:800;">→</span>
+        <span class="fw-800">→</span>
       </div>
     ` : ''}
 
     ${dueAlerts.length > 0 ? `
       <div id="go-alerts-banner" class="alert-banner-card ${dueAlerts.some((a) => a.isOverdue) ? 'overdue' : ''}" role="button" tabindex="0">
         <div>
-          <div style="font-weight:750; font-size:13.5px;">🔔 ${dueAlerts.length} ${dueAlerts.length === 1 ? 'alerta de Pasivo próxima' : 'alertas de Pasivo próximas'}</div>
-          <div style="font-size:12px; color:var(--text-secondary); margin-top:2px;">${escapeHTML(dueAlerts[0].title)} ${dueAlerts[0].amount ? `· ${formatCurrency(dueAlerts[0].amount)}` : ''}</div>
+          <div class="fw-750 fs-13_5">🔔 ${dueAlerts.length} ${dueAlerts.length === 1 ? 'alerta de Pasivo próxima' : 'alertas de Pasivo próximas'}</div>
+          <div class="fs-12 c-secondary mt-2">${escapeHTML(dueAlerts[0].title)} ${dueAlerts[0].amount ? `· ${formatCurrency(dueAlerts[0].amount)}` : ''}</div>
         </div>
-        <span style="font-weight:800;">→</span>
+        <span class="fw-800">→</span>
       </div>
     ` : ''}
 
@@ -872,19 +872,19 @@ function renderResumen() {
 
     <section class="quick-actions">
       <button class="quick-btn" data-quick="gasto" type="button">
-        <div class="quick-icon" style="background: var(--red-soft); color: var(--red);">↓</div>
+        <div class="quick-icon bg-red-soft c-red">↓</div>
         <span>Gasto</span>
       </button>
       <button class="quick-btn" data-quick="ingreso" type="button">
-        <div class="quick-icon" style="background: var(--green-soft); color: var(--green);">↑</div>
+        <div class="quick-icon bg-green-soft c-green">↑</div>
         <span>Ingreso</span>
       </button>
       <button class="quick-btn" data-quick="presupuestos" type="button">
-        <div class="quick-icon" style="background: var(--accent-soft); color: var(--accent);">🎯</div>
+        <div class="quick-icon bg-accent-soft c-accent">🎯</div>
         <span>Presup.</span>
       </button>
       <button class="quick-btn" data-quick="amortizacion" type="button">
-        <div class="quick-icon" style="background: var(--amber-soft); color: var(--amber);">📆</div>
+        <div class="quick-icon bg-amber-soft c-amber">📆</div>
         <span>Amortiz.</span>
       </button>
     </section>
@@ -909,10 +909,10 @@ function renderResumen() {
             : `${thisWeek.current.count} ${thisWeek.current.count === 1 ? 'movimiento' : 'movimientos'} · Gastos ${formatCurrency(thisWeek.current.expenses)} · Balance ${thisWeek.current.net >= 0 ? '+' : ''}${formatCurrency(thisWeek.current.net)}`}
         </div>
       </div>
-      <span style="font-size:18px; color:var(--accent); font-weight:700;">→</span>
+      <span class="fs-18 c-accent fw-700">→</span>
     </button>
 
-    <button id="go-inv-banner" class="report-banner" style="background: linear-gradient(135deg, var(--green-soft), var(--accent-soft));" type="button">
+    <button id="go-inv-banner" class="report-banner bg-grad-green-accent" type="button">
       <div>
         <div class="report-banner-title">📈 Mis Inversiones (GBM+)</div>
         <div class="report-banner-sub">
@@ -921,7 +921,7 @@ function renderResumen() {
             : `Portafolio: ${formatCurrency(portfolio.totalCurrentValueMXN)} · Disp. GBM+: ${formatCurrency(gbmCashSummary)} · Total: ${formatCurrency(round2(portfolio.totalCurrentValueMXN + gbmCashSummary))}`}
         </div>
       </div>
-      <span style="font-size:18px; color:var(--green); font-weight:700;">→</span>
+      <span class="fs-18 c-green fw-700">→</span>
     </button>
 
     <button id="go-proj-banner" class="report-banner" style="background: ${monthProj.maxShortfall > 0 ? 'linear-gradient(135deg, var(--red-soft), var(--amber-soft))' : 'linear-gradient(135deg, var(--accent-soft), var(--green-soft))'};" type="button">
@@ -964,7 +964,7 @@ function renderResumen() {
         <button class="link-btn" id="go-tareas" type="button">Ver todas →</button>
       </div>
       ${pendingTasks.length === 0 ? `
-        <div class="card" style="text-align:center; padding: 18px; color: var(--text-secondary); font-size: 13.5px;">
+        <div class="card text-center p-18 c-secondary fs-13_5">
           No tienes tareas pendientes. ¡Todo al día!
         </div>
       ` : `
@@ -987,8 +987,8 @@ function renderResumen() {
           <h3 class="empty-title">Empieza tus finanzas con Cuentas T</h3>
           <p class="empty-desc">Registra tu saldo inicial, un ingreso o un gasto y tus Cuentas T se llenarán automáticamente con partida doble.</p>
           <div class="btn-row">
-            <button id="btn-first-tx" class="btn btn-primary btn-sm" style="flex:1" type="button">+ Primer movimiento</button>
-            <button id="btn-load-demo" class="btn btn-secondary btn-sm" style="flex:1" type="button">Cargar ejemplo</button>
+            <button id="btn-first-tx" class="btn btn-primary btn-sm flex-1" type="button">+ Primer movimiento</button>
+            <button id="btn-load-demo" class="btn btn-secondary btn-sm flex-1" type="button">Cargar ejemplo</button>
           </div>
         </div>
       ` : `
@@ -1052,7 +1052,7 @@ function renderContabilidad() {
       <button class="seg-btn ${ui.contaSubTab === 'cuentas-t' ? 'active' : ''}" data-contasub="cuentas-t" type="button">⚖️ Cuentas T</button>
       <button class="seg-btn ${ui.contaSubTab === 'diario' ? 'active' : ''}" data-contasub="diario" type="button">📒 Libro Diario${pendingCount > 0 ? ` (${pendingCount})` : ''}</button>
     </div>
-    <div id="conta-sub-container" style="display:flex; flex-direction:column; gap:14px;"></div>
+    <div id="conta-sub-container" class="d-flex flex-col gap-14"></div>
   `;
 
   els.main.querySelectorAll('[data-contasub]').forEach((btn) => {
@@ -1086,7 +1086,7 @@ function renderCuentasT(targetEl = els.main) {
         <div class="balance-banner-title">
           ${totals.isBalanced ? '✅ Partida doble cuadrada' : '⚠️ Revisar cuadre'}
         </div>
-        <div style="color: var(--text-secondary); margin-top: 2px;">
+        <div class="c-secondary mt-2">
           ${tAccounts.filter((t) => t.debits.length > 0 || t.credits.length > 0).length} de ${tAccounts.length} cuentas con movimientos
         </div>
       </div>
@@ -1106,7 +1106,7 @@ function renderCuentasT(targetEl = els.main) {
         <option value="all" ${ui.tMonthFilter === 'all' ? 'selected' : ''}>Todo el periodo</option>
         ${months.map((m) => `<option value="${m}" ${ui.tMonthFilter === m ? 'selected' : ''}>${formatMonthLabel(m)}</option>`).join('')}
       </select>
-      <button id="btn-new-account-t" class="btn btn-primary btn-sm" type="button" style="white-space:nowrap;">+ Cuenta</button>
+      <button id="btn-new-account-t" class="btn btn-primary btn-sm nowrap" type="button">+ Cuenta</button>
     </div>
 
     ${ui.tViewMode === 'cards' ? `
@@ -1139,8 +1139,8 @@ function renderCuentasT(targetEl = els.main) {
           <h3 class="empty-title">Sin cuentas en este filtro</h3>
           <p class="empty-desc">Cambia el filtro a "Todas" para ver tu catálogo completo o registra un movimiento nuevo.</p>
           <div class="btn-row">
-            <button id="t-show-all" class="btn btn-secondary btn-sm" style="flex:1" type="button">Ver catálogo completo</button>
-            <button id="t-add-first" class="btn btn-primary btn-sm" style="flex:1" type="button">+ Movimiento</button>
+            <button id="t-show-all" class="btn btn-secondary btn-sm flex-1" type="button">Ver catálogo completo</button>
+            <button id="t-add-first" class="btn btn-primary btn-sm flex-1" type="button">+ Movimiento</button>
           </div>
         </div>
       ` : `
@@ -1248,16 +1248,16 @@ function renderSingleTAccountHTML(item) {
           <span>${account.icon}</span>
           <span class="t-name">${escapeHTML(account.name)}</span>
         </div>
-        <div style="display:flex; align-items:center; gap:4px;">
-          <button class="mini-icon-btn" data-edit-acc="${account.id}" type="button" title="Editar cuenta" style="width:26px; height:26px; font-size:12px;">✎</button>
-          <button class="mini-icon-btn danger" data-del-acc-t="${account.id}" type="button" title="Eliminar cuenta" style="width:26px; height:26px; font-size:12px;">🗑</button>
+        <div class="d-flex items-center gap-4">
+          <button class="mini-icon-btn w-26 h-26 fs-12" data-edit-acc="${account.id}" type="button" title="Editar cuenta">✎</button>
+          <button class="mini-icon-btn danger w-26 h-26 fs-12" data-del-acc-t="${account.id}" type="button" title="Eliminar cuenta">🗑</button>
         </div>
       </div>
 
-      <div style="display:flex; justify-content:space-between; align-items:center; padding:5px 2px 2px; font-size:11px;">
+      <div class="d-flex justify-between items-center p-5-2-2 fs-11">
         <span class="type-badge" style="color:${typeMeta.color}; background:${typeMeta.badgeBg};">${typeMeta.label}${appState.simpleMode ? '' : ` · ${natureLabel}`}</span>
         ${account.type === 'pasivo' && saldoAcreedor > 0 ? `
-          <button class="link-btn" data-notify-sa="${account.id}" type="button" style="font-size:11.5px; padding:1px 4px;">🔔 ${appState.simpleMode ? 'Recordarme pagar' : 'Notificar SA'}</button>
+          <button class="link-btn fs-11_5 p-1-4" data-notify-sa="${account.id}" type="button">🔔 ${appState.simpleMode ? 'Recordarme pagar' : 'Notificar SA'}</button>
         ` : ''}
       </div>
 
@@ -1318,7 +1318,7 @@ function renderSingleTAccountHTML(item) {
           <div class="pending-liab-title">Partidas pendientes por liquidar (${pendingItems.length})</div>
           ${pendingItems.map((pi) => `
             <div class="pending-liab-item">
-              <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">• ${escapeHTML(pi.concept)} (${formatDateShort(pi.date)})</span>
+              <span class="ov-hidden ellipsis nowrap">• ${escapeHTML(pi.concept)} (${formatDateShort(pi.date)})</span>
               <strong class="num text-amber">${formatCurrency(pi.pendingAmount)}</strong>
             </div>
           `).join('')}
@@ -1412,14 +1412,14 @@ function renderMovimientos(targetEl = els.main) {
   const pendingTotal = appState.transactions.filter((t) => (t.reviewStatus || 'pending') !== 'reviewed').length;
 
   targetEl.innerHTML = `
-    <div class="btn-row" style="margin-top:0;">
-      <button id="btn-diario-ofx" class="btn btn-secondary btn-sm" style="flex:1" type="button">🏦 OFX Pend. (${pendingTotal})</button>
-      <button id="btn-diario-csv" class="btn btn-secondary btn-sm" style="flex:1" type="button">📄 Exportar CSV</button>
+    <div class="btn-row mt-0">
+      <button id="btn-diario-ofx" class="btn btn-secondary btn-sm flex-1" type="button">🏦 OFX Pend. (${pendingTotal})</button>
+      <button id="btn-diario-csv" class="btn btn-secondary btn-sm flex-1" type="button">📄 Exportar CSV</button>
     </div>
 
     <div class="search-bar">
       <input id="mov-search" class="input" type="search" placeholder="Buscar concepto o cuenta..." value="${escapeHTML(ui.movSearch)}" />
-      <select id="mov-month" class="select" style="width:auto; max-width: 45%;" aria-label="Mes">
+      <select id="mov-month" class="select w-auto maxw-45p" aria-label="Mes">
         <option value="all" ${ui.movMonthFilter === 'all' ? 'selected' : ''}>Todos</option>
         ${months.map((m) => `<option value="${m}" ${ui.movMonthFilter === m ? 'selected' : ''}>${formatMonthLabel(m)}</option>`).join('')}
       </select>
@@ -1521,7 +1521,7 @@ function renderTxRowHTML(tx) {
           </button>
           ${lines.length > 2 ? `<span class="tag">${lines.length} cuentas</span>` : ''}
           ${liabCredits.length > 0 ? `
-            <button class="review-pill" style="background:var(--accent-soft); color:var(--accent);" data-tx-alert="${tx.id}" type="button">🔔 Alerta</button>
+            <button class="review-pill bg-accent-soft c-accent" data-tx-alert="${tx.id}" type="button">🔔 Alerta</button>
           ` : ''}
         </div>
       </div>
@@ -1662,7 +1662,7 @@ function renderReporte(targetEl = els.main) {
         <div class="week-nav-range">${escapeHTML(rangeLabel)}</div>
         <div class="week-nav-sub">
           <span class="week-badge">${escapeHTML(statusBadge)}</span>
-          ${!isCurrentWeek ? `<button id="week-today" class="link-btn" style="font-size:11.5px; padding:0;" type="button">Ir a hoy</button>` : ''}
+          ${!isCurrentWeek ? `<button id="week-today" class="link-btn fs-11_5 p-0" type="button">Ir a hoy</button>` : ''}
         </div>
       </div>
       <button id="week-next" class="week-nav-btn" type="button" aria-label="Semana siguiente">›</button>
@@ -1716,11 +1716,11 @@ function renderReporte(targetEl = els.main) {
     </section>
 
     <section class="card">
-      <div class="section-head" style="margin-bottom:4px;">
+      <div class="section-head mb-4">
         <h2 class="section-title">Actividad día por día</h2>
         <div class="chart-legend">
-          <span><i class="legend-dot" style="background:var(--green);"></i>Ingresos</span>
-          <span><i class="legend-dot" style="background:var(--red);"></i>Gastos</span>
+          <span><i class="legend-dot bg-green"></i>Ingresos</span>
+          <span><i class="legend-dot bg-red"></i>Gastos</span>
         </div>
       </div>
       <div class="weekly-chart">
@@ -1747,7 +1747,7 @@ function renderReporte(targetEl = els.main) {
     <section>
       <div class="section-head">
         <h2 class="section-title">Análisis inteligente</h2>
-        <span style="font-size:12px; color:var(--text-muted); font-weight:600;">Automático</span>
+        <span class="fs-12 c-muted fw-600">Automático</span>
       </div>
       <div class="insights-stack">
         ${report.insights.map((ins) => `
@@ -1766,7 +1766,7 @@ function renderReporte(targetEl = els.main) {
       <section class="card">
         <div class="section-head">
           <h2 class="section-title">Gastos por categoría</h2>
-          <span class="num" style="font-size:13px; font-weight:750; color:var(--red);">${formatCurrency(report.current.expenses)}</span>
+          <span class="num fs-13 fw-750 c-red">${formatCurrency(report.current.expenses)}</span>
         </div>
         <div class="breakdown-list">
           ${report.expenseCategories.map((cat) => `
@@ -1776,7 +1776,7 @@ function renderReporte(targetEl = els.main) {
                   <span>${cat.account.icon}</span>
                   <span>${escapeHTML(cat.account.name)}</span>
                 </div>
-                <div class="num" style="font-weight:750;">
+                <div class="num fw-750">
                   ${formatCurrency(cat.total)} <span class="breakdown-meta">(${cat.pct}%)</span>
                 </div>
               </div>
@@ -1803,7 +1803,7 @@ function renderReporte(targetEl = els.main) {
                   <span>${pm.account.icon}</span>
                   <span>${escapeHTML(pm.account.name)}</span>
                 </div>
-                <div class="num" style="font-weight:750;">
+                <div class="num fw-750">
                   ${formatCurrency(pm.total)} <span class="breakdown-meta">(${pm.pct}%)</span>
                 </div>
               </div>
@@ -1820,7 +1820,7 @@ function renderReporte(targetEl = els.main) {
       <section class="card">
         <div class="section-head">
           <h2 class="section-title">Ingresos por origen</h2>
-          <span class="num" style="font-size:13px; font-weight:750; color:var(--green);">+${formatCurrency(report.current.income)}</span>
+          <span class="num fs-13 fw-750 c-green">+${formatCurrency(report.current.income)}</span>
         </div>
         <div class="breakdown-list">
           ${report.incomeCategories.map((inc) => `
@@ -1830,7 +1830,7 @@ function renderReporte(targetEl = els.main) {
                   <span>${inc.account.icon}</span>
                   <span>${escapeHTML(inc.account.name)}</span>
                 </div>
-                <div class="num" style="font-weight:750;">
+                <div class="num fw-750">
                   ${formatCurrency(inc.total)} <span class="breakdown-meta">(${inc.pct}%)</span>
                 </div>
               </div>
@@ -1843,9 +1843,9 @@ function renderReporte(targetEl = els.main) {
       </section>
     ` : ''}
 
-    <div class="btn-row" style="margin-top:0;">
-      <button id="btn-copy-report" class="btn btn-secondary btn-sm" style="flex:1" type="button">📋 Copiar reporte</button>
-      <button id="btn-share-report" class="btn btn-primary btn-sm" style="flex:1" type="button">📤 Compartir</button>
+    <div class="btn-row mt-0">
+      <button id="btn-copy-report" class="btn btn-secondary btn-sm flex-1" type="button">📋 Copiar reporte</button>
+      <button id="btn-share-report" class="btn btn-primary btn-sm flex-1" type="button">📤 Compartir</button>
     </div>
 
     <section>
@@ -1959,12 +1959,12 @@ function renderTareas() {
 
   els.main.innerHTML = `
     <section class="card">
-      <div style="display:flex; justify-content:space-between; align-items:center;">
+      <div class="d-flex justify-between items-center">
         <div>
-          <div style="font-size:13px; color:var(--text-secondary); font-weight:600;">Progreso de tareas</div>
-          <div style="font-size:20px; font-weight:800; margin-top:2px;">${doneCount} de ${total} completadas</div>
+          <div class="fs-13 c-secondary fw-600">Progreso de tareas</div>
+          <div class="fs-20 fw-800 mt-2">${doneCount} de ${total} completadas</div>
         </div>
-        <div class="num" style="font-size:22px; font-weight:800; color:var(--accent);">${pct}%</div>
+        <div class="num fs-22 fw-800 c-accent">${pct}%</div>
       </div>
       <div class="progress-bar-track">
         <div class="progress-bar-fill" style="width:${pct}%"></div>
@@ -2146,8 +2146,8 @@ function openTransactionModal(existingTx = null, defaultKind = 'gasto', prefill 
       <div class="sheet-handle"></div>
       <div class="sheet-header">
         <h2 class="sheet-title">${isEdit ? 'Editar asiento' : 'Nuevo asiento'}</h2>
-        <div style="display:flex; align-items:center; gap:6px;">
-          <button id="btn-modal-multi" class="pill ${isMulti ? 'active' : ''}" type="button" style="padding:4px 10px; font-size:11.5px;">
+        <div class="d-flex items-center gap-6">
+          <button id="btn-modal-multi" class="pill ${isMulti ? 'active' : ''} p-4-10 fs-11_5" type="button">
             ${isMulti ? '✓ Multi' : '🧩 Multi'}
           </button>
           <button class="sheet-close" id="close-modal" type="button" aria-label="Cerrar">✕</button>
@@ -2155,7 +2155,7 @@ function openTransactionModal(existingTx = null, defaultKind = 'gasto', prefill 
       </div>
 
       ${!isMulti ? `
-        <div class="filter-scroll" style="margin-bottom: 12px;">
+        <div class="filter-scroll mb-12">
           ${Object.entries(TRANSACTION_KINDS).map(([k, meta]) => `
             <button class="pill ${selectedKind === k ? 'active' : ''}" data-txkind="${k}" type="button">${meta.shortLabel}</button>
           `).join('')}
@@ -2199,7 +2199,7 @@ function openTransactionModal(existingTx = null, defaultKind = 'gasto', prefill 
 
           ${selectedKind === 'poliza' || selectedKind === 'transferencia' ? `
             <div class="invert-row">
-              <button id="tx-invert-btn" class="link-btn" type="button" style="font-size:12px;">⇄ Invertir Cargo y Abono</button>
+              <button id="tx-invert-btn" class="link-btn fs-12" type="button">⇄ Invertir Cargo y Abono</button>
             </div>
           ` : ''}
 
@@ -2225,9 +2225,9 @@ function openTransactionModal(existingTx = null, defaultKind = 'gasto', prefill 
             <label class="form-label" for="tx-date">Fecha</label>
             <input id="tx-date" class="input" type="date" required value="${escapeHTML(currentDate)}" />
           </div>
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+          <div class="d-flex justify-between items-center mb-6">
             <span class="form-label">Líneas multi-cuenta (Debe = Haber)</span>
-            <button id="tx-add-mline" class="link-btn" type="button" style="font-size:12px;">+ Cuenta</button>
+            <button id="tx-add-mline" class="link-btn fs-12" type="button">+ Cuenta</button>
           </div>
           ${multiLines.map((l, idx) => `
             <div class="multi-line-row">
@@ -2239,7 +2239,7 @@ function openTransactionModal(existingTx = null, defaultKind = 'gasto', prefill 
                 <option value="credit" ${l.side === 'credit' ? 'selected' : ''}>Abono</option>
               </select>
               <input class="input num" data-m-amt="${idx}" type="number" inputmode="decimal" step="0.01" min="0.01" placeholder="0.00" value="${escapeHTML(l.amount)}" />
-              <button class="mini-icon-btn danger" data-m-del="${idx}" type="button" ${multiLines.length <= 2 ? 'disabled style="opacity:0.35;"' : ''}>✕</button>
+              <button class="mini-icon-btn danger op-35" data-m-del="${idx}" type="button" ${multiLines.length <= 2 ? 'disabled' : ''}>✕</button>
             </div>
           `).join('')}
           <div id="tx-multi-bal" class="balance-banner" style="margin:8px 0 12px;"></div>
@@ -2295,7 +2295,7 @@ function openTransactionModal(existingTx = null, defaultKind = 'gasto', prefill 
             : null;
           bgBox.innerHTML = impact ? `
             <div class="budget-indicator level-${impact.projectedLevel}">
-              <div style="display:flex; justify-content:space-between; font-weight:700;">
+              <div class="d-flex justify-between fw-700">
                 <span>🎯 Presupuesto ${escapeHTML(impact.account.name)}</span>
                 <span class="num">${impact.projectedPct}% (${impact.projectedRemaining >= 0 ? 'Disp. ' + formatCurrency(impact.projectedRemaining) : 'Excedido ' + formatCurrency(Math.abs(impact.projectedRemaining))})</span>
               </div>
@@ -2446,12 +2446,12 @@ function openTransactionModal(existingTx = null, defaultKind = 'gasto', prefill 
               <h2 class="sheet-title">🔔 Abono a Pasivo</h2>
               <button class="sheet-close" id="close-modal" type="button">✕</button>
             </div>
-            <p style="font-size:13.5px; color:var(--text-secondary); margin:0 0 14px;">
+            <p class="fs-13_5 c-secondary m-0-0-14">
               Abonaste <strong class="num">${formatCurrency(first.amount)}</strong> a <strong>${escapeHTML(first.account.name)}</strong>. ¿Programar recordatorio de pago?
             </p>
             <div class="btn-row">
-              <button id="skip-pa" class="btn btn-secondary" style="flex:1" type="button">Ahora no</button>
-              <button id="go-pa" class="btn btn-primary" style="flex:1" type="button">🔔 Programar</button>
+              <button id="skip-pa" class="btn btn-secondary flex-1" type="button">Ahora no</button>
+              <button id="go-pa" class="btn btn-primary flex-1" type="button">🔔 Programar</button>
             </div>
           `;
           document.getElementById('close-modal').addEventListener('click', closeModal);
@@ -2582,7 +2582,7 @@ function handleDeleteAccountWithIntegrity(accountId) {
       <h2 class="sheet-title">⚠️ Cuenta vinculada a plantillas</h2>
       <button class="sheet-close" id="close-modal" type="button">✕</button>
     </div>
-    <p style="font-size:13.5px; color:var(--text-secondary); margin:0 0 12px; line-height:1.45;">
+    <p class="fs-13_5 c-secondary m-0-0-12 lh-1_45">
       La cuenta saldada <strong>${escapeHTML(check.account?.name || '')}</strong> está usada en
       <strong>${check.linkedPresets.length} opción(es) predeterminada(s)</strong>${check.linkedRecurring.length > 0 ? ` y <strong>${check.linkedRecurring.length} regla(s) recurrente(s)</strong>` : ''}.
       ¿Qué deseas hacer antes de borrarla?
@@ -2595,7 +2595,7 @@ function handleDeleteAccountWithIntegrity(accountId) {
       </select>
     </div>
 
-    <div class="btn-row" style="flex-direction:column;">
+    <div class="btn-row flex-col">
       <button id="btn-reassign-del" class="btn btn-primary" type="button">🔄 Reasignar y eliminar cuenta</button>
       <button id="btn-cascade-del" class="btn btn-danger" type="button">🗑️ Eliminar también las opciones vinculadas</button>
     </div>
@@ -2685,8 +2685,8 @@ function openAlertModal(existing = null, prefill = null) {
       </div>
 
       <button class="btn btn-primary" type="submit">${isEdit ? 'Guardar alerta' : 'Programar alerta'}</button>
-      <div class="btn-row" style="margin-top:8px;">
-        <button id="al-export-ics" class="btn btn-secondary btn-sm" style="flex:1" type="button">📅 Guardar y abrir en Calendario iPhone</button>
+      <div class="btn-row mt-8">
+        <button id="al-export-ics" class="btn btn-secondary btn-sm flex-1" type="button">📅 Guardar y abrir en Calendario iPhone</button>
       </div>
     </form>
   `;
@@ -2881,7 +2881,7 @@ function renderSettingsContent() {
         <button class="seg-btn ${appState.theme === 'light' ? 'active' : ''}" data-set-theme="light" type="button">Claro</button>
         <button class="seg-btn ${appState.theme === 'dark' ? 'active' : ''}" data-set-theme="dark" type="button">Oscuro</button>
       </div>
-      <div class="settings-group-title" style="margin-top:12px;">Lenguaje de Cuentas T</div>
+      <div class="settings-group-title mt-12">Lenguaje de Cuentas T</div>
       <div class="segmented">
         <button class="seg-btn ${appState.simpleMode ? 'active' : ''}" data-set-simple="1" type="button">Simple (Entró / Salió)</button>
         <button class="seg-btn ${!appState.simpleMode ? 'active' : ''}" data-set-simple="0" type="button">Contable (Debe / Haber)</button>
@@ -2890,20 +2890,20 @@ function renderSettingsContent() {
 
     <div class="settings-group">
       <div class="settings-group-title">Base de datos local</div>
-      <div class="card" style="background:var(--surface-2); padding:12px; margin-bottom:10px; font-size:12.5px; line-height:1.5;">
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+      <div class="card bg-surface-2 p-12 mb-10 fs-12_5 lh-1_5">
+        <div class="d-flex justify-between items-center gap-8">
           <strong>${isSqlite ? '🗄️ SQLite (WASM) + IndexedDB' : '💾 LocalStorage (respaldo)'}</strong>
           <span class="type-badge" style="color:${isSqlite ? '#16a34a' : '#d97706'}; background:${isSqlite ? 'rgba(22,163,74,0.14)' : 'rgba(217,119,6,0.15)'};">${dbSizeLabel}</span>
         </div>
-        <div style="color:var(--text-secondary); margin-top:4px;">
+        <div class="c-secondary mt-4">
           ${dbCountsText}<br>
           ${isSqlite ? 'Sin límite de 5 MB · 100% privado en tu dispositivo.' : 'Modo compatibilidad activo.'}
         </div>
       </div>
       ${isSqlite ? `
         <div class="btn-row">
-          <button id="btn-export-sqlite" class="btn btn-primary btn-sm" style="flex:1" type="button">🗄️ Exportar .sqlite</button>
-          <button id="btn-import-sqlite" class="btn btn-secondary btn-sm" style="flex:1" type="button">📥 Restaurar .sqlite</button>
+          <button id="btn-export-sqlite" class="btn btn-primary btn-sm flex-1" type="button">🗄️ Exportar .sqlite</button>
+          <button id="btn-import-sqlite" class="btn btn-secondary btn-sm flex-1" type="button">📥 Restaurar .sqlite</button>
         </div>
       ` : ''}
     </div>
@@ -2913,27 +2913,27 @@ function renderSettingsContent() {
     <div class="settings-group">
       <div class="settings-group-title">Portabilidad, respaldo y actualizaciones</div>
       <div class="btn-row">
-        <button id="btn-export-json" class="btn ${isSqlite ? 'btn-secondary' : 'btn-primary'} btn-sm" style="flex:1" type="button">⬇ Respaldo JSON</button>
-        <button id="btn-import-json" class="btn btn-secondary btn-sm" style="flex:1" type="button">⬆ Restaurar JSON</button>
+        <button id="btn-export-json" class="btn ${isSqlite ? 'btn-secondary' : 'btn-primary'} btn-sm flex-1" type="button">⬇ Respaldo JSON</button>
+        <button id="btn-import-json" class="btn btn-secondary btn-sm flex-1" type="button">⬆ Restaurar JSON</button>
       </div>
-      <div class="btn-row" style="margin-top:8px;">
-        <button id="btn-settings-ofx" class="btn btn-secondary btn-sm" style="flex:1" type="button">🏦 Exportar OFX</button>
-        <button id="btn-settings-csv" class="btn btn-secondary btn-sm" style="flex:1" type="button">📄 Exportar CSV</button>
+      <div class="btn-row mt-8">
+        <button id="btn-settings-ofx" class="btn btn-secondary btn-sm flex-1" type="button">🏦 Exportar OFX</button>
+        <button id="btn-settings-csv" class="btn btn-secondary btn-sm flex-1" type="button">📄 Exportar CSV</button>
       </div>
-      <div class="btn-row" style="margin-top:8px;">
-        <button id="btn-check-update" class="btn btn-secondary btn-sm" style="flex:1" type="button">🔄 Buscar actualización de la app</button>
+      <div class="btn-row mt-8">
+        <button id="btn-check-update" class="btn btn-secondary btn-sm flex-1" type="button">🔄 Buscar actualización de la app</button>
       </div>
     </div>
 
     <div class="settings-group">
       <div class="settings-group-title">Agregar cuenta propia para tus Cuentas T</div>
-      <form id="new-account-form" style="background: var(--surface-2); padding: 12px; border-radius: 14px;">
+      <form id="new-account-form" class="bg-surface-2 p-12 rounded-14">
         <div class="form-row">
-          <div class="form-group" style="margin-bottom:8px;">
+          <div class="form-group mb-8">
             <label class="form-label" for="acc-name">Nombre</label>
             <input id="acc-name" class="input" type="text" placeholder="Ej. Nu Débito, Gym..." required />
           </div>
-          <div class="form-group" style="margin-bottom:8px;">
+          <div class="form-group mb-8">
             <label class="form-label" for="acc-type">Clasificación</label>
             <select id="acc-type" class="select">
               <option value="activo">Activo (Dinero)</option>
@@ -2944,23 +2944,23 @@ function renderSettingsContent() {
             </select>
           </div>
         </div>
-        <div class="form-row" style="align-items:end;">
-          <div class="form-group" style="margin-bottom:0;">
+        <div class="form-row items-end-kw">
+          <div class="form-group mb-0">
             <label class="form-label" for="acc-icon">Emoji</label>
             <input id="acc-icon" class="input" type="text" value="🏷️" maxlength="4" />
           </div>
-          <button class="btn btn-primary btn-sm" style="height:44px; width:100%;" type="submit">+ Crear cuenta</button>
+          <button class="btn btn-primary btn-sm h-44 w-full" type="submit">+ Crear cuenta</button>
         </div>
       </form>
 
-      <div style="margin-top: 10px; max-height: 180px; overflow-y: auto;">
+      <div class="mt-10 maxh-180 ovy-auto">
         ${appState.accounts.map((acc) => {
           const meta = ACCOUNT_TYPES[acc.type] || ACCOUNT_TYPES.activo;
           return `
             <div class="account-manage-item">
-              <div style="display:flex; align-items:center; gap:8px; min-width:0;">
+              <div class="d-flex items-center gap-8 minw-0">
                 <span>${acc.icon}</span>
-                <span style="font-size:13.5px; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHTML(acc.name)}</span>
+                <span class="fs-13_5 fw-600 ov-hidden ellipsis nowrap">${escapeHTML(acc.name)}</span>
                 <span class="type-badge" style="color:${meta.color}; background:${meta.badgeBg};">${meta.label}</span>
               </div>
               ${!acc.builtin ? `<button class="link-btn text-red" data-del-acc="${acc.id}" type="button">Quitar</button>` : ''}
@@ -2980,11 +2980,11 @@ function renderSettingsContent() {
       </div>
     </div>
 
-    <div class="settings-group" style="margin-bottom:0;">
+    <div class="settings-group mb-0">
       <div class="settings-group-title">Pruebas y reinicio</div>
       <div class="btn-row">
-        <button id="btn-settings-demo" class="btn btn-secondary btn-sm" style="flex:1" type="button">Cargar ejemplo</button>
-        <button id="btn-settings-reset" class="btn btn-danger btn-sm" style="flex:1" type="button">Borrar todo</button>
+        <button id="btn-settings-demo" class="btn btn-secondary btn-sm flex-1" type="button">Cargar ejemplo</button>
+        <button id="btn-settings-reset" class="btn btn-danger btn-sm flex-1" type="button">Borrar todo</button>
       </div>
     </div>
   `;

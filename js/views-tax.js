@@ -22,7 +22,7 @@ function row(label, value, { strong = false, muted = false, sign = '' } = {}) {
   return `
     <div style="display:flex; justify-content:space-between; gap:10px; padding:6px 0; ${strong ? 'border-top:1px solid var(--border); margin-top:2px; font-weight:780;' : ''} ${muted ? 'color:var(--text-secondary);' : ''}">
       <span>${label}</span>
-      <span class="num" style="white-space:nowrap;">${sign}${formatCurrency(value)}</span>
+      <span class="num nowrap">${sign}${formatCurrency(value)}</span>
     </div>`;
 }
 
@@ -59,89 +59,89 @@ export function renderIsrView(ctx, { tabsHTML, bindTabs, commit }) {
         ${years.map((y) => `<button class="seg-btn ${y === year ? 'active' : ''}" data-isr-year="${y}" type="button">${y}</button>`).join('')}
       </div>` : ''}
 
-    <section class="card hero-card" style="background: linear-gradient(140deg, #1e293b 0%, #334155 55%, #0f766e 100%);">
+    <section class="card hero-card hero-bg-isr">
       <div class="hero-label">ISR que te retienen en ${year}${r.isCurrent ? ' (hasta hoy)' : ''}</div>
       <div class="report-hero-amount num">≈ ${formatCurrency(r.retained)}</div>
-      <div style="font-size:12.5px; opacity:0.92; line-height:1.5;">
+      <div class="fs-12_5 op-92 lh-1_5">
         La retención es <strong>${pctTxt(r.retentionRate.value)} anual de tu saldo</strong>, no de lo que ganas.
         ${recordedTotal > 0 ? `<br>Ya registraste ${formatCurrency(recordedTotal)} en Cuentas T.` : ''}
       </div>
     </section>
 
     <section class="card" style="padding:14px; border-left:4px solid ${verdict.tone};">
-      <div style="font-weight:780; font-size:14.5px;">${verdict.icon} ${verdict.title}</div>
-      <p style="font-size:12.5px; line-height:1.55; margin:6px 0 0; color:var(--text-secondary);">${verdict.text}</p>
+      <div class="fw-780 fs-14_5">${verdict.icon} ${verdict.title}</div>
+      <p class="fs-12_5 lh-1_55 m-6-0-0 c-secondary">${verdict.text}</p>
     </section>
 
-    <section class="card" style="padding:14px; font-size:13.5px;">
-      <h3 class="section-title" style="margin:0 0 6px;">¿De dónde sale?</h3>
+    <section class="card p-14 fs-13_5">
+      <h3 class="section-title m-0-0-6">¿De dónde sale?</h3>
       ${row('Interés que ganaste', r.nominal)}
       ${row(`Inflación (${pctTxt(r.inflation.value)} sobre tu saldo)`, r.inflationAdj, { muted: true, sign: '− ' })}
       ${row('Interés real', r.real, { strong: true })}
       ${row(`Exento (hasta ${EXEMPT_UMAS} UMA: ${formatCurrency(r.exemptLimit)})`, r.exempt, { muted: true, sign: '− ' })}
       ${row('Interés que paga ISR', r.taxable, { strong: true })}
-      <p style="font-size:11.5px; color:var(--text-secondary); margin:6px 0 0; line-height:1.5;">
+      <p class="fs-11_5 c-secondary m-6-0-0 lh-1_5">
         Tu saldo promedio en cuentas con exención: <span class="num">${formatCurrency(r.poolAvg)}</span>
         ${r.poolAvg > r.exemptLimit ? `· pasa del límite, así que solo ${Math.round(r.exemptFraction * 100)}% del interés es exento.` : '· está dentro del límite.'}
       </p>
     </section>
 
-    <section class="card" style="padding:14px;">
-      <h3 class="section-title" style="margin:0 0 8px;">¿Cuánto pagarías en la anual?</h3>
+    <section class="card p-14">
+      <h3 class="section-title m-0-0-8">¿Cuánto pagarías en la anual?</h3>
       <label class="form-label" for="isr-marginal">Tu tasa de ISR más alta (opcional)</label>
       <select id="isr-marginal" class="select">
         <option value="" ${r.marginalRate === null ? 'selected' : ''}>No sé / no calcular</option>
         ${MARGINAL_RATES.map((m) => `<option value="${m}" ${r.marginalRate === m ? 'selected' : ''}>${pctTxt(m)}</option>`).join('')}
       </select>
-      <small style="color:var(--text-secondary); display:block; margin-top:4px; line-height:1.45;">Viene en tu recibo de nómina o tu declaración: es el % del renglón de la tarifa donde cae tu ingreso anual.</small>
+      <small class="c-secondary d-block mt-4 lh-1_45">Viene en tu recibo de nómina o tu declaración: es el % del renglón de la tarifa donde cae tu ingreso anual.</small>
       ${r.isrOnInterest !== null ? `
-        <div style="font-size:13.5px; margin-top:10px;">
+        <div class="fs-13_5 mt-10">
           ${row(`ISR de tus intereses (${pctTxt(r.marginalRate)})`, r.isrOnInterest)}
           ${row('Ya te retuvieron', r.retained, { muted: true, sign: '− ' })}
           ${row(r.balanceDue >= 0 ? 'Pagarías en la anual' : 'Saldo a favor', Math.abs(r.balanceDue), { strong: true })}
         </div>` : ''}
     </section>
 
-    <h3 class="section-title" style="margin:6px 2px 0;">Por cuenta</h3>
+    <h3 class="section-title m-6-2-0">Por cuenta</h3>
     <div class="list-stack">
       ${r.rows.map((x) => {
         const rec = recorded.get(x.account.id) || 0;
         const pending = round2(Math.max(0, x.retained - rec));
         return `
-        <article class="card" style="padding:12px 14px;">
-          <div style="display:flex; justify-content:space-between; gap:8px; align-items:baseline;">
+        <article class="card p-12-14">
+          <div class="d-flex justify-between gap-8 items-baseline">
             <strong>${escapeHTML(x.account.icon || '🌱')} ${escapeHTML(x.account.name)}</strong>
-            <span class="num" style="font-weight:780;">≈ ${formatCurrency(x.retained)}</span>
+            <span class="num fw-780">≈ ${formatCurrency(x.retained)}</span>
           </div>
-          <div style="font-size:12px; color:var(--text-secondary); margin:3px 0 8px; line-height:1.5;">
+          <div class="fs-12 c-secondary m-3-0-8 lh-1_5">
             Saldo promedio <span class="num">${formatCurrency(x.avgBalance)}</span> · ganaste <span class="num">${formatCurrency(x.nominal)}</span> · real <span class="num">${formatCurrency(x.real)}</span>
             ${rec > 0 ? `<br>Registrado como retenido: <span class="num">${formatCurrency(rec)}</span>` : ''}
           </div>
-          <label class="form-label" for="taxmode-${x.account.id}" style="font-size:12px;">¿Cómo te retiene?</label>
+          <label class="form-label fs-12" for="taxmode-${x.account.id}">¿Cómo te retiene?</label>
           <select id="taxmode-${x.account.id}" class="select" data-taxmode="${x.account.id}">
             ${Object.entries(TAX_MODES).map(([k, m]) => `<option value="${k}" ${x.mode === k ? 'selected' : ''}>${m.label}</option>`).join('')}
           </select>
-          <small style="color:var(--text-secondary); display:block; margin-top:3px;">${TAX_MODES[x.mode].hint}</small>
-          <button class="preset-chip" data-isr-record="${x.account.id}" data-isr-suggest="${pending}" type="button" style="margin-top:8px;">🧾 Registrar ISR retenido</button>
+          <small class="c-secondary d-block mt-3">${TAX_MODES[x.mode].hint}</small>
+          <button class="preset-chip mt-8" data-isr-record="${x.account.id}" data-isr-suggest="${pending}" type="button">🧾 Registrar ISR retenido</button>
         </article>`;
       }).join('')}
     </div>
 
-    <section class="card" style="padding:14px;">
-      <form id="isr-infl-form" style="display:flex; gap:8px; align-items:flex-end;">
-        <div class="form-group" style="flex:1; margin:0;">
+    <section class="card p-14">
+      <form id="isr-infl-form" class="d-flex gap-8 items-end">
+        <div class="form-group flex-1 m-0">
           <label class="form-label" for="isr-infl">Inflación de ${year} (%)</label>
           <input id="isr-infl" class="input num" type="number" inputmode="decimal" step="0.01" min="-20" max="50" value="${r.inflation.value}" />
         </div>
         <button class="btn btn-secondary btn-sm" type="submit">Guardar</button>
         ${r.inflation.custom ? '<button id="isr-infl-reset" class="btn btn-secondary btn-sm" type="button">Usar la oficial</button>' : ''}
       </form>
-      <small style="color:var(--text-secondary); display:block; margin-top:6px; line-height:1.45;">
+      <small class="c-secondary d-block mt-6 lh-1_45">
         ${r.inflation.custom ? 'Usas tu propia cifra.' : year === 2026 ? 'Uso 3.88%, la anual a noviembre (INEGI). La de diciembre sale el 7 de enero.' : 'Inflación anual del INPC (INEGI).'}
       </small>
     </section>
 
-    <p style="font-size:11.5px; color:var(--text-secondary); line-height:1.55; margin:4px 2px 0;">
+    <p class="fs-11_5 c-secondary lh-1_55 m-4-2-0">
       ℹ️ Es una <strong>estimación</strong>. Las cifras oficiales vienen en la <strong>constancia de retenciones</strong> que cada app te da a inicio de año; úsala para tu declaración.
       ${notes.length ? `Ojo: ${notes.join('; ')}.` : ''}
       La exención de ${EXEMPT_UMAS} UMA se cuenta sumando todas tus cuentas que la tienen. Si tienes dudas, consulta a un contador.
@@ -196,7 +196,7 @@ function openRetentionModal(ctx, accountId, suggested, year, commit) {
       <button class="sheet-close" id="close-modal" type="button" aria-label="Cerrar">✕</button>
     </div>
     <form id="isr-ret-form">
-      <p style="font-size:12.5px; color:var(--text-secondary); line-height:1.5; margin:0 0 10px;">
+      <p class="fs-12_5 c-secondary lh-1_5 m-0-0-10">
         Usa el monto que aparece en tu estado de cuenta o constancia. Sale de ${escapeHTML(account.name)} y queda como
         <strong>ISR a tu favor</strong> (no es un gasto: lo restas en tu declaración anual).
       </p>
@@ -210,8 +210,8 @@ function openRetentionModal(ctx, accountId, suggested, year, commit) {
           <input id="ret-date" class="input" type="date" required value="${defaultDate}" max="${today}" />
         </div>
       </div>
-      ${suggested > 0 ? `<small style="color:var(--text-secondary); display:block; margin:-4px 0 10px;">Sugerido: lo estimado para ${year} que aún no registras.</small>` : ''}
-      <p id="ret-error" class="text-red" style="font-size:12.5px; margin:0 0 8px;"></p>
+      ${suggested > 0 ? `<small class="c-secondary d-block m-n4-0-10">Sugerido: lo estimado para ${year} que aún no registras.</small>` : ''}
+      <p id="ret-error" class="text-red fs-12_5 m-0-0-8"></p>
       <button class="btn btn-primary" type="submit">Registrar</button>
     </form>
   `;

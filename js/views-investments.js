@@ -387,7 +387,7 @@ export function bindPortfolioChartInteractions(chart, portfolio) {
     if (pillEl) pillEl.textContent = `${pctSign}${portfolio.totalReturnPct}% total`;
     if (deltaEl) {
       deltaEl.className = `inv-hero-delta ${chart.isPositive ? 'up' : 'down'} num`;
-      deltaEl.innerHTML = `<span>${periodArrow} ${periodSign}${formatCurrency(chart.periodDeltaMXN)} (${periodPctSign}${chart.periodDeltaPct}%)</span><span style="opacity:0.82;">· ${escapeHTML(chart.rangeLabel)}</span>`;
+      deltaEl.innerHTML = `<span>${periodArrow} ${periodSign}${formatCurrency(chart.periodDeltaMXN)} (${periodPctSign}${chart.periodDeltaPct}%)</span><span class="op-82">· ${escapeHTML(chart.rangeLabel)}</span>`;
     }
     if (miniInvLabel) miniInvLabel.textContent = 'Total invertido (suma)';
     if (miniInvVal) miniInvVal.textContent = formatCurrency(portfolio.totalInvestedMXN);
@@ -450,7 +450,7 @@ export function bindPortfolioChartInteractions(chart, portfolio) {
     if (pillEl) pillEl.textContent = `${gainReturnPct >= 0 ? '+' : ''}${gainReturnPct}% ese día`;
     if (deltaEl) {
       deltaEl.className = `inv-hero-delta ${isUp ? 'up' : 'down'} num`;
-      deltaEl.innerHTML = `<span>${arrow} ${dSign}${formatCurrency(deltaVal)} (${dSign}${deltaPct}%)</span><span style="opacity:0.82;">· ${escapeHTML(dateLabel)}</span>`;
+      deltaEl.innerHTML = `<span>${arrow} ${dSign}${formatCurrency(deltaVal)} (${dSign}${deltaPct}%)</span><span class="op-82">· ${escapeHTML(dateLabel)}</span>`;
     }
     if (miniInvLabel) miniInvLabel.textContent = 'Invertido a esa fecha';
     if (miniInvVal) miniInvVal.textContent = formatCurrency(p.investedMXN);
@@ -527,16 +527,16 @@ export function renderInvPortfolioHTML(portfolio, hasEquityApi) {
   return `
     ${priceHits.length > 0 ? `
       <section class="price-alert-banner">
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-          <strong style="font-size:13.5px;">🔔 ${priceHits.length === 1 ? '¡Se cumplió 1 alerta de precio!' : `¡Se cumplieron ${priceHits.length} alertas de precio!`}</strong>
+        <div class="d-flex justify-between items-center gap-8">
+          <strong class="fs-13_5">🔔 ${priceHits.length === 1 ? '¡Se cumplió 1 alerta de precio!' : `¡Se cumplieron ${priceHits.length} alertas de precio!`}</strong>
         </div>
         ${priceHits.map((hit) => `
           <div class="price-alert-hit-row">
-            <div style="min-width:0; font-size:12.5px; font-weight:700; line-height:1.35;">
+            <div class="minw-0 fs-12_5 fw-700 lh-1_35">
               ${escapeHTML(hit.message)}
-              ${hit.notes ? `<div style="font-size:11px; color:var(--text-secondary); font-weight:500;">${escapeHTML(hit.notes)}</div>` : ''}
+              ${hit.notes ? `<div class="fs-11 c-secondary fw-500">${escapeHTML(hit.notes)}</div>` : ''}
             </div>
-            <button class="btn btn-secondary btn-sm" data-dismiss-palert="${hit.id}" type="button" style="padding:5px 9px; font-size:11.5px; flex:0 0 auto;">✓ Entendido</button>
+            <button class="btn btn-secondary btn-sm p-5-9 fs-11_5 flex-none" data-dismiss-palert="${hit.id}" type="button">✓ Entendido</button>
           </div>
         `).join('')}
       </section>
@@ -556,7 +556,7 @@ export function renderInvPortfolioHTML(portfolio, hasEquityApi) {
       ${portfolio.holdings.length > 0 ? `
         <div id="inv-hero-delta" class="inv-hero-delta ${chart.isPositive ? 'up' : 'down'} num">
           <span>${periodArrow} ${periodSign}${formatCurrency(chart.periodDeltaMXN)} (${periodPctSign}${chart.periodDeltaPct}%)</span>
-          <span style="opacity:0.82;">· ${escapeHTML(chart.rangeLabel)}</span>
+          <span class="op-82">· ${escapeHTML(chart.rangeLabel)}</span>
         </div>
 
         <div class="inv-chart-wrap">
@@ -606,25 +606,25 @@ export function renderInvPortfolioHTML(portfolio, hasEquityApi) {
       </div>
     </section>
 
-    <section class="card" style="padding:13px 14px; border-left:4px solid var(--accent);">
-      <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+    <section class="card p-13-14 bl-4-accent">
+      <div class="d-flex justify-between items-start gap-8">
         <div>
-          <div style="font-size:12px; color:var(--text-secondary); font-weight:650;">💼 Disponible para comprar (GBM+)</div>
-          <div class="num" style="font-size:22px; font-weight:820; margin-top:2px; color:var(--accent);">${formatCurrency(gbmCash)}</div>
+          <div class="fs-12 c-secondary fw-650">💼 Disponible para comprar (GBM+)</div>
+          <div class="num fs-22 fw-820 mt-2 c-accent">${formatCurrency(gbmCash)}</div>
         </div>
-        <div style="display:flex; flex-direction:column; gap:5px; align-items:flex-end;">
-          <button id="btn-gbm-fund" class="btn btn-primary btn-sm" type="button" style="padding:6px 11px; font-size:12px;">
+        <div class="d-flex flex-col gap-5 items-end">
+          <button id="btn-gbm-fund" class="btn btn-primary btn-sm p-6-11 fs-12" type="button">
             ${gbmCash === 0 ? '+ Saldo / Fondear GBM+' : '+ Fondear GBM+'}
           </button>
-          <button id="btn-gbm-withdraw" class="link-btn" type="button" style="font-size:11.5px; padding:1px 4px;">🏦 Retirar a Débito</button>
+          <button id="btn-gbm-withdraw" class="link-btn fs-11_5 p-1-4" type="button">🏦 Retirar a Débito</button>
         </div>
       </div>
-      <div style="margin-top:10px; padding-top:9px; border-top:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; gap:8px;">
+      <div class="mt-10 pt-9 bt-1 d-flex justify-between items-center gap-8">
         <div>
-          <div style="font-size:12px; font-weight:700; color:var(--text);">Total en GBM+ (Portafolio + Disponible)</div>
-          <div style="font-size:11px; color:var(--text-muted);" class="num">${formatCurrency(portfolio.totalCurrentValueMXN)} + ${formatCurrency(gbmCash)}</div>
+          <div class="fs-12 fw-700 c-text">Total en GBM+ (Portafolio + Disponible)</div>
+          <div class="num fs-11 c-muted">${formatCurrency(portfolio.totalCurrentValueMXN)} + ${formatCurrency(gbmCash)}</div>
         </div>
-        <strong class="num" style="font-size:17px; font-weight:820; color:var(--green);">${formatCurrency(totalEnGbm)}</strong>
+        <strong class="num fs-17 fw-820 c-green">${formatCurrency(totalEnGbm)}</strong>
       </div>
     </section>
 
@@ -642,8 +642,8 @@ export function renderInvPortfolioHTML(portfolio, hasEquityApi) {
         <h3 class="empty-title">Empieza tu portafolio de inversiones</h3>
         <p class="empty-desc">Agrega acciones (AAPL, NVDA, WALMEX), ETFs (VOO, SPY, IVVPESO), FIBRAs, cripto o CETES / SOFIPOs para llevar cuánto has invertido y cuánto ganas o pierdes en tiempo real.</p>
         <div class="btn-row">
-          <button id="btn-inv-first" class="btn btn-primary btn-sm" style="flex:1" type="button">+ Primera inversión</button>
-          <button id="btn-inv-first-api" class="btn btn-secondary btn-sm" style="flex:1" type="button">⚡ Conectar bolsa</button>
+          <button id="btn-inv-first" class="btn btn-primary btn-sm flex-1" type="button">+ Primera inversión</button>
+          <button id="btn-inv-first-api" class="btn btn-secondary btn-sm flex-1" type="button">⚡ Conectar bolsa</button>
         </div>
       </div>
     ` : `
@@ -693,14 +693,14 @@ export function renderInvPortfolioHTML(portfolio, hasEquityApi) {
         <button id="btn-new-palert" class="link-btn" type="button">+ Nueva alerta</button>
       </div>
       ${notifPerm === 'default' ? `
-        <button id="btn-enable-price-notifs" class="btn btn-secondary btn-sm" style="width:100%; margin-bottom:10px;" type="button">
+        <button id="btn-enable-price-notifs" class="btn btn-secondary btn-sm w-full mb-10" type="button">
           🔔 Activar notificaciones del dispositivo
         </button>
       ` : ''}
       ${evalPriceAlerts.length === 0 ? `
-        <div class="card" style="padding:14px; font-size:13px; color:var(--text-secondary); line-height:1.45;">
+        <div class="card p-14 fs-13 c-secondary lh-1_45">
           Crea alertas para que te avise si una acción sube por arriba de un precio, baja a un precio objetivo o se mueve fuerte en el día (±%).
-          <div style="margin-top:9px;">
+          <div class="mt-9">
             <button id="btn-first-palert" class="btn btn-secondary btn-sm" type="button">+ Crear mi primera alerta</button>
           </div>
         </div>
@@ -718,29 +718,29 @@ export function renderInvPortfolioHTML(portfolio, hasEquityApi) {
                 ? '<span class="tag prio-alta">¡Activada!</span>'
                 : a.isHit && a.dismissed
                   ? '<span class="tag prio-media">Vista</span>'
-                  : '<span class="tag" style="background:var(--green-soft); color:var(--green); border-color:transparent;">Vigilando</span>';
+                  : '<span class="tag bg-green-soft c-green bc-transparent">Vigilando</span>';
             return `
               <article class="price-alert-card ${a.isHit && !a.dismissed ? 'triggered' : ''} ${a.enabled === false ? 'inactive' : ''}">
-                <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+                <div class="d-flex justify-between items-start gap-8">
                   <div>
-                    <div style="font-size:14.5px; font-weight:780; display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                    <div class="fs-14_5 fw-780 d-flex items-center gap-6 flex-wrap">
                       <span>${escapeHTML(a.ticker)}</span>
                       ${statusPill}
                     </div>
-                    <div style="font-size:12.5px; color:var(--text-secondary); margin-top:2px;">${condLabel}</div>
-                    ${a.notes ? `<div style="font-size:11.5px; color:var(--text-muted); margin-top:2px;">${escapeHTML(a.notes)}</div>` : ''}
+                    <div class="fs-12_5 c-secondary mt-2">${condLabel}</div>
+                    ${a.notes ? `<div class="fs-11_5 c-muted mt-2">${escapeHTML(a.notes)}</div>` : ''}
                   </div>
-                  <div style="text-align:right;" class="num">
-                    <div style="font-size:11px; color:var(--text-muted);">Actual</div>
-                    <strong style="font-size:13.5px;">${a.currentPrice !== null ? formatMoneyByCurrency(a.currentPrice, a.currency) : '—'}</strong>
-                    ${typeof a.dayChangePct === 'number' ? `<div style="font-size:11px;" class="${a.dayChangePct >= 0 ? 'text-green' : 'text-red'}">${a.dayChangePct >= 0 ? '+' : ''}${a.dayChangePct}% hoy</div>` : ''}
+                  <div class="num text-right">
+                    <div class="fs-11 c-muted">Actual</div>
+                    <strong class="fs-13_5">${a.currentPrice !== null ? formatMoneyByCurrency(a.currentPrice, a.currency) : '—'}</strong>
+                    ${typeof a.dayChangePct === 'number' ? `<div class="${a.dayChangePct >= 0 ? 'text-green' : 'text-red'} fs-11">${a.dayChangePct >= 0 ? '+' : ''}${a.dayChangePct}% hoy</div>` : ''}
                   </div>
                 </div>
-                <div style="display:flex; gap:10px; justify-content:flex-end; border-top:1px solid var(--border); padding-top:6px;">
-                  ${a.dismissed ? `<button class="link-btn" data-reset-palert="${a.id}" type="button" style="font-size:12px;">↻ Reactivar aviso</button>` : ''}
-                  <button class="link-btn" data-toggle-palert="${a.id}" type="button" style="font-size:12px;">${a.enabled === false ? '▶ Reanudar' : '⏸ Pausar'}</button>
-                  <button class="link-btn" data-edit-palert="${a.id}" type="button" style="font-size:12px;">Editar</button>
-                  <button class="link-btn text-red" data-del-palert="${a.id}" type="button" style="font-size:12px;">Eliminar</button>
+                <div class="d-flex gap-10 justify-end bt-1 pt-6">
+                  ${a.dismissed ? `<button class="link-btn fs-12" data-reset-palert="${a.id}" type="button">↻ Reactivar aviso</button>` : ''}
+                  <button class="link-btn fs-12" data-toggle-palert="${a.id}" type="button">${a.enabled === false ? '▶ Reanudar' : '⏸ Pausar'}</button>
+                  <button class="link-btn fs-12" data-edit-palert="${a.id}" type="button">Editar</button>
+                  <button class="link-btn text-red fs-12" data-del-palert="${a.id}" type="button">Eliminar</button>
                 </div>
               </article>
             `;
@@ -761,16 +761,16 @@ export function renderInvPortfolioHTML(portfolio, hasEquityApi) {
             const destAcc = getAccount(s.destinationAccountId);
             const fees = round2((Number(s.taxMXN) || 0) + (Number(s.commissionMXN) || 0));
             return `
-              <div class="account-manage-item" style="flex-direction:column; align-items:stretch; gap:4px; padding:11px 13px;">
-                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+              <div class="account-manage-item flex-col items-stretch gap-4 p-11-13">
+                <div class="d-flex justify-between items-center gap-8">
                   <strong>💸 ${escapeHTML(s.ticker)} · ${escapeHTML(s.name)}</strong>
                   <strong class="num ${isGain ? 'text-green' : 'text-red'}">${isGain ? '+' : ''}${formatCurrency(s.netGainLossMXN)} (${s.returnPct >= 0 ? '+' : ''}${s.returnPct}%)</strong>
                 </div>
-                <div style="font-size:12px; color:var(--text-secondary); display:flex; justify-content:space-between; flex-wrap:wrap; gap:4px;">
+                <div class="fs-12 c-secondary d-flex justify-between flex-wrap gap-4">
                   <span>Bruto: ${formatCurrency(s.grossProceedsMXN)}${fees > 0 ? ` · Imp/Com: -${formatCurrency(fees)}` : ''}</span>
                   <span>Entró: <strong class="num">${formatCurrency(s.netProceedsMXN)}</strong> → ${escapeHTML(destAcc?.name || 'Cuenta')}</span>
                 </div>
-                <div style="font-size:11px; color:var(--text-muted);">${formatDateShort(s.date)} · ${s.quantitySold} tít. vendidos</div>
+                <div class="fs-11 c-muted">${formatDateShort(s.date)} · ${s.quantitySold} tít. vendidos</div>
               </div>
             `;
           }).join('')}
@@ -878,17 +878,17 @@ export function renderHoldingCardHTML(h) {
       ${renderGainBreakdownHTML(h)}
 
       <div class="holding-foot">
-        <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+        <div class="d-flex items-center gap-6 flex-wrap">
           <span>${sourceLabel}</span>
           <span>·</span>
           <span>${h.weightPct}% del total</span>
           ${dayBadge}
         </div>
-        <div style="display:flex; gap:4px; flex:0 0 auto; flex-wrap:wrap; justify-content:flex-end;">
-          ${!isFixed ? `<button class="link-btn" data-alert-holding="${escapeHTML(h.key)}" type="button" style="font-size:12px;">🔔 Alerta</button>` : ''}
-          <button class="link-btn" data-quick-price="${escapeHTML(h.key)}" type="button" style="font-size:12px;">✎ ${isFixed ? 'Tasa' : 'Precio'}</button>
-          <button class="link-btn" data-buy-more="${escapeHTML(h.key)}" type="button" style="font-size:12px;">+ Comprar</button>
-          <button class="link-btn text-green" data-sell-holding="${escapeHTML(h.key)}" type="button" style="font-size:12px;">💸 Vender</button>
+        <div class="d-flex gap-4 flex-none flex-wrap justify-end">
+          ${!isFixed ? `<button class="link-btn fs-12" data-alert-holding="${escapeHTML(h.key)}" type="button">🔔 Alerta</button>` : ''}
+          <button class="link-btn fs-12" data-quick-price="${escapeHTML(h.key)}" type="button">✎ ${isFixed ? 'Tasa' : 'Precio'}</button>
+          <button class="link-btn fs-12" data-buy-more="${escapeHTML(h.key)}" type="button">+ Comprar</button>
+          <button class="link-btn text-green fs-12" data-sell-holding="${escapeHTML(h.key)}" type="button">💸 Vender</button>
         </div>
       </div>
     </article>
@@ -907,7 +907,7 @@ export function renderInvestmentLotRowHTML(lot) {
           <span>${lot.assetType === 'renta_fija' ? `Tasa ${lot.annualRate || 0}% anual` : `${lot.quantity} × ${formatMoneyByCurrency(lot.buyPrice, lot.currency)}`}</span>
           <span>·</span>
           <span>${lot.currency}${lot.currency === 'USD' && !lot.missingBuyFx ? ` @ $${Number(lot.buyFx).toFixed(2)}` : ''}</span>
-          ${lot.missingBuyFx ? '<span class="text-red" style="font-weight:700;">· ⚠️ Falta TC de compra</span>' : ''}
+          ${lot.missingBuyFx ? '<span class="text-red fw-700">· ⚠️ Falta TC de compra</span>' : ''}
         </div>
         <div class="tx-asiento">
           Invertido: ${formatCurrency(lot.investedMXN)} · Hoy: ${formatCurrency(lot.currentValueMXN)}
@@ -942,7 +942,7 @@ export function renderInvMonthlyReportHTML(hasEquityApi) {
         <div class="week-nav-range">${escapeHTML(formatMonthLabel(rep.monthISO))}</div>
         <div class="week-nav-sub">
           <span class="week-badge">${isCurrMonth ? 'Mes actual' : 'Reporte mensual'}</span>
-          ${!isCurrMonth ? `<button id="inv-month-now" class="link-btn" style="font-size:11.5px; padding:0;" type="button">Ir a hoy</button>` : ''}
+          ${!isCurrMonth ? `<button id="inv-month-now" class="link-btn fs-11_5 p-0" type="button">Ir a hoy</button>` : ''}
         </div>
       </div>
       <button id="inv-month-next" class="week-nav-btn" type="button" aria-label="Mes siguiente">›</button>
@@ -970,8 +970,8 @@ export function renderInvMonthlyReportHTML(hasEquityApi) {
       </div>
     </section>
 
-    <div class="btn-row" style="margin-top:0;">
-      <button id="btn-inv-rep-refresh" class="btn btn-secondary btn-sm" style="flex:1" type="button" ${ui.invRefreshing ? 'disabled' : ''}>
+    <div class="btn-row mt-0">
+      <button id="btn-inv-rep-refresh" class="btn btn-secondary btn-sm flex-1" type="button" ${ui.invRefreshing ? 'disabled' : ''}>
         ${ui.invRefreshing ? '⏳ Actualizando...' : '🔄 Actualizar precios'}
       </button>
       <button id="btn-inv-rep-api" class="btn btn-secondary btn-sm" type="button">⚡ ${hasEquityApi ? 'API OK' : 'Conectar API'}</button>
@@ -990,28 +990,28 @@ export function renderInvMonthlyReportHTML(hasEquityApi) {
       </div>
       <div class="kpi-card">
         <div class="kpi-title">Mejor activo</div>
-        <div class="kpi-value num text-green" style="font-size:17px;">${p.bestHolding ? escapeHTML(p.bestHolding.ticker) : '—'}</div>
+        <div class="kpi-value num text-green fs-17">${p.bestHolding ? escapeHTML(p.bestHolding.ticker) : '—'}</div>
         <span class="delta-badge delta-good">${p.bestHolding ? `${p.bestHolding.returnPct >= 0 ? '+' : ''}${p.bestHolding.returnPct}%` : 'Sin datos'}</span>
       </div>
       <div class="kpi-card">
         <div class="kpi-title">Menor desempeño</div>
-        <div class="kpi-value num ${p.worstHolding && p.worstHolding.gainMXN < 0 ? 'text-red' : ''}" style="font-size:17px;">${p.worstHolding ? escapeHTML(p.worstHolding.ticker) : '—'}</div>
+        <div class="kpi-value num ${p.worstHolding && p.worstHolding.gainMXN < 0 ? 'text-red' : ''} fs-17">${p.worstHolding ? escapeHTML(p.worstHolding.ticker) : '—'}</div>
         <span class="delta-badge ${p.worstHolding && p.worstHolding.gainMXN < 0 ? 'delta-bad' : 'delta-neutral'}">${p.worstHolding ? `${p.worstHolding.returnPct >= 0 ? '+' : ''}${p.worstHolding.returnPct}%` : 'Sin datos'}</span>
       </div>
       <div class="kpi-card">
         <div class="kpi-title">Ganancia realizada (mes)</div>
-        <div class="kpi-value num ${rep.monthRealizedGainMXN >= 0 ? 'text-green' : 'text-red'}" style="font-size:17px;">${rep.monthRealizedGainMXN >= 0 ? '+' : ''}${formatCurrency(rep.monthRealizedGainMXN)}</div>
+        <div class="kpi-value num ${rep.monthRealizedGainMXN >= 0 ? 'text-green' : 'text-red'} fs-17">${rep.monthRealizedGainMXN >= 0 ? '+' : ''}${formatCurrency(rep.monthRealizedGainMXN)}</div>
         <span class="delta-badge delta-neutral">Imp/Com: ${formatCurrency(rep.monthTaxesAndFeesMXN)}</span>
       </div>
       <div class="kpi-card">
         <div class="kpi-title">Disponible GBM+</div>
-        <div class="kpi-value num text-accent" style="font-size:17px;">${formatCurrency(gbmCash)}</div>
+        <div class="kpi-value num text-accent fs-17">${formatCurrency(gbmCash)}</div>
         <span class="delta-badge delta-neutral">Poder de compra</span>
       </div>
     </section>
 
     <section class="card">
-      <div class="section-head" style="margin-bottom:4px;">
+      <div class="section-head mb-4">
         <h2 class="section-title">Inversión mensual (últimos 6 meses)</h2>
         <span class="breakdown-meta">MXN</span>
       </div>
@@ -1072,11 +1072,11 @@ export function renderInvMonthlyReportHTML(hasEquityApi) {
                     <span>${meta.icon}</span>
                     <span>${escapeHTML(h.ticker)} · ${escapeHTML(h.name)}</span>
                   </div>
-                  <div class="num ${isGain ? 'text-green' : 'text-red'}" style="font-weight:780; white-space:nowrap;">
+                  <div class="num ${isGain ? 'text-green' : 'text-red'} fw-780 nowrap">
                     ${isGain ? '+' : ''}${formatCurrency(h.gainMXN)} (${h.returnPct >= 0 ? '+' : ''}${h.returnPct}%)
                   </div>
                 </div>
-                <div style="display:flex; justify-content:space-between; font-size:11.5px; color:var(--text-secondary);">
+                <div class="d-flex justify-between fs-11_5 c-secondary">
                   <span>Invertido: ${formatCurrency(h.totalInvestedMXN)} → Actual: ${formatCurrency(h.currentValueMXN)}</span>
                   <span>${rateNote}</span>
                 </div>
@@ -1090,9 +1090,9 @@ export function renderInvMonthlyReportHTML(hasEquityApi) {
       </section>
     ` : ''}
 
-    <div class="btn-row" style="margin-top:0;">
-      <button id="btn-copy-inv-report" class="btn btn-secondary btn-sm" style="flex:1" type="button">📋 Copiar reporte</button>
-      <button id="btn-share-inv-report" class="btn btn-primary btn-sm" style="flex:1" type="button">📤 Compartir</button>
+    <div class="btn-row mt-0">
+      <button id="btn-copy-inv-report" class="btn btn-secondary btn-sm flex-1" type="button">📋 Copiar reporte</button>
+      <button id="btn-share-inv-report" class="btn btn-primary btn-sm flex-1" type="button">📤 Compartir</button>
     </div>
 
     <section>
@@ -1365,7 +1365,7 @@ export function openInvestmentModal(existingLot = null, prefill = null) {
       </div>
 
       ${!isEdit ? `
-        <div class="form-label" style="margin-bottom:6px;">Accesos rápidos (toca para llenar)</div>
+        <div class="form-label mb-6">Accesos rápidos (toca para llenar)</div>
         <div class="preset-chips">
           ${POPULAR_ASSETS.map((p, idx) => `
             <button class="preset-chip" data-preset="${idx}" type="button">${escapeHTML(p.ticker)} · ${p.currency}</button>
@@ -1414,9 +1414,9 @@ export function openInvestmentModal(existingLot = null, prefill = null) {
               <input id="inv-rate" class="input num" type="number" inputmode="decimal" step="0.01" min="0" placeholder="10.50" required value="${escapeHTML(annualRateVal)}" />
             </div>
           </div>
-          <p style="font-size:11.5px; color:var(--text-secondary); margin:-4px 0 10px; line-height:1.45;">
+          <p class="fs-11_5 c-secondary m-n4-0-10 lh-1_45">
             💡 ¿Es Mercado Pago, DiDi, Nu u otra app donde depositas y retiras cuando quieres?
-            Usa <button id="inv-go-yield" class="link-btn" type="button" style="font-size:11.5px; padding:0;">🌱 Cuentas que rinden</button>:
+            Usa <button id="inv-go-yield" class="link-btn fs-11_5 p-0" type="button">🌱 Cuentas que rinden</button>:
             maneja un solo saldo, cambios de tasa y topes.
           </p>
         ` : `
@@ -1462,7 +1462,7 @@ export function openInvestmentModal(existingLot = null, prefill = null) {
             <input id="inv-sync-ledger" type="checkbox" checked />
             <span>
               <strong>Descontar automáticamente de mi cuenta</strong><br>
-              <small style="color:var(--text-secondary);">Resta el monto de tu <strong>GBM+ (Disponible)</strong> o Banco y lo pasa a 📈 Inversiones.</small>
+              <small class="c-secondary">Resta el monto de tu <strong>GBM+ (Disponible)</strong> o Banco y lo pasa a 📈 Inversiones.</small>
             </span>
           </label>
           <div id="inv-source-wrap">
@@ -1732,13 +1732,13 @@ export function openGbmCashModal(initialMode = 'fondear') {
         <button class="sheet-close" id="close-modal" type="button">✕</button>
       </div>
 
-      <div class="segmented" style="margin-bottom:14px;">
+      <div class="segmented mb-14">
         <button class="seg-btn ${mode === 'fondear' ? 'active' : ''}" data-gbmmode="fondear" type="button">Fondear</button>
         <button class="seg-btn ${mode === 'inicial' ? 'active' : ''}" data-gbmmode="inicial" type="button">Saldo inicial</button>
         <button class="seg-btn ${mode === 'retirar' ? 'active' : ''}" data-gbmmode="retirar" type="button">Retirar</button>
       </div>
 
-      <div style="font-size:12.5px; color:var(--text-secondary); margin-bottom:12px;">
+      <div class="fs-12_5 c-secondary mb-12">
         Disponible actual en GBM+: <strong class="num text-accent">${formatCurrency(gbmBal)}</strong>
       </div>
 
@@ -1759,7 +1759,7 @@ export function openGbmCashModal(initialMode = 'fondear') {
             </select>
           </div>
         ` : `
-          <p style="font-size:12px; color:var(--text-secondary); margin:0 0 12px;">
+          <p class="fs-12 c-secondary m-0-0-12">
             Usa <strong>Saldo inicial</strong> para registrar el dinero que ya tenías disponible en GBM+ (por ejemplo $736.98) sin descontarlo de tu tarjeta de débito actual.
           </p>
         `}
@@ -1884,7 +1884,7 @@ export function openSellInvestmentModal(holding) {
       <button class="sheet-close" id="close-modal" type="button">✕</button>
     </div>
 
-    <div style="font-size:12.5px; color:var(--text-secondary); margin:0 0 12px;">
+    <div class="fs-12_5 c-secondary m-0-0-12">
       ${escapeHTML(holding.name)} · Disponible: <strong class="num">${holding.totalQuantity}</strong> · Invertido: <strong class="num">${formatCurrency(holding.totalInvestedMXN)}</strong>
     </div>
 
@@ -1911,7 +1911,7 @@ export function openSellInvestmentModal(holding) {
         </div>
       </div>
 
-      <div style="display:flex; gap:8px; margin:-4px 0 12px; flex-wrap:wrap;">
+      <div class="d-flex gap-8 m-n4-0-12 flex-wrap">
         <button id="btn-calc-isr10" class="preset-chip" type="button">Calcular 10% ISR</button>
         <button id="btn-calc-gbmfee" class="preset-chip" type="button">Comisión GBM (0.29%)</button>
         <button id="btn-zero-tax" class="preset-chip" type="button">Sin impuestos ($0)</button>
@@ -1936,7 +1936,7 @@ export function openSellInvestmentModal(holding) {
         <input id="sell-sync-ledger" type="checkbox" checked />
         <span>
           <strong>Sumar neto al Patrimonio Neto y Cuentas T</strong><br>
-          <small style="color:var(--text-secondary);">Registra la ganancia/pérdida real, los impuestos pagados y deposita el dinero neto en la cuenta elegida.</small>
+          <small class="c-secondary">Registra la ganancia/pérdida real, los impuestos pagados y deposita el dinero neto en la cuenta elegida.</small>
         </span>
       </label>
 
@@ -2056,7 +2056,7 @@ export function openQuickPriceModal(holding) {
       <h2 class="sheet-title">${isFixed ? `Tasa anual · ${escapeHTML(holding.ticker)}` : `Precio actual · ${escapeHTML(holding.ticker)}`}</h2>
       <button class="sheet-close" id="close-modal" type="button" aria-label="Cerrar">✕</button>
     </div>
-    <p style="font-size:13px; color:var(--text-secondary); margin:0 0 12px;">
+    <p class="fs-13 c-secondary m-0-0-12">
       ${escapeHTML(holding.name)} (${holding.currency})
     </p>
     <form id="quick-price-form">
@@ -2137,7 +2137,7 @@ export function openPriceAlertModal(existingAlert = null, prefillHolding = null)
       </div>
 
       ${!isEdit && holdings.length > 0 ? `
-        <div class="form-label" style="margin-bottom:6px;">Tus acciones / ETFs</div>
+        <div class="form-label mb-6">Tus acciones / ETFs</div>
         <div class="preset-chips">
           ${holdings.map((h) => `
             <button class="preset-chip" data-pa-pick="${escapeHTML(h.ticker)}" data-pa-curr="${h.currency}" data-pa-price="${h.currentPriceNative}" type="button">
@@ -2174,7 +2174,7 @@ export function openPriceAlertModal(existingAlert = null, prefillHolding = null)
         <div class="form-group">
           <label class="form-label" for="pa-target">${isPct ? 'Cambio diario mínimo (±%)' : `Precio objetivo (${currencyVal})`}</label>
           <input id="pa-target" class="input amount-input num" type="number" inputmode="decimal" step="any" min="0.01" required placeholder="${isPct ? '3' : '4500.00'}" value="${escapeHTML(targetVal)}" />
-          ${currentHint ? `<div style="font-size:11.5px; color:var(--text-secondary); margin-top:4px;">${escapeHTML(currentHint)}</div>` : ''}
+          ${currentHint ? `<div class="fs-11_5 c-secondary mt-4">${escapeHTML(currentHint)}</div>` : ''}
         </div>
 
         <div class="form-group">
@@ -2182,13 +2182,13 @@ export function openPriceAlertModal(existingAlert = null, prefillHolding = null)
           <input id="pa-notes" class="input" type="text" placeholder="Ej. Punto para vender o comprar más..." value="${escapeHTML(notesVal)}" />
         </div>
 
-        <p style="font-size:11.5px; color:var(--text-secondary); margin:0 0 12px; line-height:1.4;">
+        <p class="fs-11_5 c-secondary m-0-0-12 lh-1_4">
           💡 Como BalanceT es 100% local (sin servidor externo), tus alertas se revisan automáticamente al abrir la app, entrar a Inversiones o tocar <strong>🔄 Precios</strong>.
         </p>
 
         <div class="btn-row">
           ${isEdit ? `<button id="btn-pa-del" class="btn btn-danger" type="button">Eliminar</button>` : ''}
-          <button class="btn btn-primary" style="flex:1" type="submit">${isEdit ? 'Guardar alerta' : 'Crear alerta'}</button>
+          <button class="btn btn-primary flex-1" type="submit">${isEdit ? 'Guardar alerta' : 'Crear alerta'}</button>
         </div>
       </form>
     `;
@@ -2291,7 +2291,7 @@ export function openMarketApiModal() {
       <button class="sheet-close" id="close-modal" type="button" aria-label="Cerrar">✕</button>
     </div>
 
-    <div class="ios-guide" style="margin-bottom:14px;">
+    <div class="ios-guide mb-14">
       <strong>🟢 Ya viene conectado por defecto (sin API keys):</strong><br>
       • Si registras un activo en <strong>MXN</strong> → consulta directo <strong>Bolsa Mexicana / SIC</strong> (<code>.MX</code>, igual que GBM+ Trading México).<br>
       • Si registras un activo en <strong>USD</strong> → consulta directo <strong>NYSE / NASDAQ (EE. UU.)</strong> y convierte el total con el dólar spot (<code>MXN=X</code>).<br>
