@@ -71,6 +71,8 @@ import {
   renderProyeccionView,
   openCashflowItemModal,
 } from './views-extra.js';
+import { renderRendimientosView } from './views-yield.js';
+import { processYieldAccounts } from './yield-accounts.js';
 
 const TASK_CATEGORIES = ['Escuela', 'Finanzas', 'Personal', 'Trabajo', 'Otro'];
 
@@ -162,9 +164,13 @@ async function init() {
 
   // CU-14: Verificar y generar asientos recurrentes vencidos al abrir la app
   const generatedRec = processRecurringRules(appState, getTodayISO());
+  // Rendimientos de Mercado Pago, DiDi, Nu...: registrar los meses ya terminados
+  const yieldRes = processYieldAccounts(appState, getTodayISO());
+  if (generatedRec > 0 || yieldRes.count > 0) saveState(appState);
   if (generatedRec > 0) {
-    saveState(appState);
     setTimeout(() => showToast(`🔁 ${generatedRec} asiento(s) recurrente(s) generado(s)`), 500);
+  } else if (yieldRes.count > 0) {
+    setTimeout(() => showToast(`🌱 Rendimientos registrados: +${formatCurrency(yieldRes.total)}`), 500);
   } else if (boot.migrated) {
     setTimeout(() => showToast('🗄️ Datos migrados automáticamente a SQLite local'), 450);
   }
@@ -277,6 +283,14 @@ function closeDrawer() {
 function navigateToTab(tab) {
   ui.tab = tab;
   closeDrawer();
+  if (tab === 'rendimientos') {
+    // Si cambió el mes con la app abierta, registrar los rendimientos del mes que terminó
+    const yieldRes = processYieldAccounts(appState, getTodayISO());
+    if (yieldRes.count > 0) {
+      saveState(appState);
+      showToast(`🌱 Rendimientos registrados: +${formatCurrency(yieldRes.total)}`);
+    }
+  }
   render();
   window.scrollTo({ top: 0, behavior: 'instant' });
   if (tab === 'inversiones') {
@@ -598,6 +612,7 @@ function renderUncached() {
     proyeccion: ['Proyección', 'Calendario mensual de flujo de dinero'],
     informes: ['Informes', 'Balance, Resultados, Cierre y Semanal'],
     inversiones: ['Inversiones', 'Portafolio, alertas de precio y reporte'],
+    rendimientos: ['Cuentas que rinden', 'Mercado Pago, DiDi, Nu y más'],
     tareas: ['Tareas', 'Pendientes y recordatorios'],
   };
   const [title, subtitle] = titles[ui.tab] || titles.resumen;
@@ -613,6 +628,7 @@ function renderUncached() {
   else if (ui.tab === 'proyeccion') renderProyeccionView(ctx);
   else if (ui.tab === 'informes') renderInformesView(ctx);
   else if (ui.tab === 'inversiones') renderInversiones();
+  else if (ui.tab === 'rendimientos') renderRendimientosView(ctx);
   else if (ui.tab === 'tareas') renderTareas();
 }
 
@@ -3112,6 +3128,11 @@ function openInvestmentModal(existingLot = null, prefill = null) {
               <input id="inv-rate" class="input num" type="number" inputmode="decimal" step="0.01" min="0" placeholder="10.50" required value="${escapeHTML(annualRateVal)}" />
             </div>
           </div>
+          <p style="font-size:11.5px; color:var(--text-secondary); margin:-4px 0 10px; line-height:1.45;">
+            💡 ¿Es Mercado Pago, DiDi, Nu u otra app donde depositas y retiras cuando quieres?
+            Usa <button id="inv-go-yield" class="link-btn" type="button" style="font-size:11.5px; padding:0;">🌱 Cuentas que rinden</button>:
+            maneja un solo saldo, cambios de tasa y topes.
+          </p>
         ` : `
           <div class="form-row">
             <div class="form-group">
@@ -3187,6 +3208,10 @@ function openInvestmentModal(existingLot = null, prefill = null) {
     `;
 
     document.getElementById('close-modal').addEventListener('click', closeModal);
+    document.getElementById('inv-go-yield')?.addEventListener('click', () => {
+      closeModal();
+      navigateToTab('rendimientos');
+    });
 
     document.getElementById('inv-type')?.addEventListener('change', (e) => {
       assetType = e.target.value;
