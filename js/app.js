@@ -28,7 +28,17 @@ import {
   exportBackupSQLite,
   parseBackupJSON,
   parseBackupSQLite,
+  EncryptedBackupError,
 } from './storage.js';
+import { initLockScreen, lockNow } from './lock-screen.js';
+import {
+  renderBackupReminderHTML,
+  bindBackupReminder,
+  renderSecuritySettingsHTML,
+  bindSecuritySettings,
+  openDecryptBackupModal,
+  markBackupDone,
+} from './views-security.js';
 import { withDerivedCache } from './derived-cache.js';
 import {
   ASSET_TYPES,
@@ -161,6 +171,17 @@ async function init() {
   Object.assign(appState, boot.state);
 
   applyTheme();
+
+  // Paso 8: PIN de bloqueo. La pantalla de bloqueo tapa la app hasta escribir el PIN correcto.
+  initLockScreen({
+    getSecurity: () => appState.security,
+    saveSecurity: (s) => {
+      appState.security = s;
+      saveState(appState);
+    },
+    onWipe: wipeAllDataAndReload,
+  });
+  if (appState.security?.pin) lockNow();
 
   // CU-14: Verificar y generar asientos recurrentes vencidos al abrir la app
   const generatedRec = processRecurringRules(appState, getTodayISO());
@@ -456,6 +477,16 @@ function bindGlobalEvents() {
       const parsed = parseBackupJSON(text);
       openRestoreConfirmModal(parsed);
     } catch (err) {
+      if (err instanceof EncryptedBackupError) {
+        openDecryptBackupModal(getViewsContext(), err.envelope, (payload) => {
+          try {
+            openRestoreConfirmModal(parseBackupJSON(payload));
+          } catch (inner) {
+            alert(inner.message || 'El respaldo descifrado no es válido.');
+          }
+        });
+        return;
+      }
       alert(err.message || 'No se pudo leer el archivo de respaldo.');
     }
   });
@@ -519,7 +550,10 @@ function openRestoreConfirmModal(parsed) {
   document.getElementById('close-modal').addEventListener('click', closeModal);
   document.getElementById('btn-cancel-restore').addEventListener('click', closeModal);
   document.getElementById('btn-confirm-restore').addEventListener('click', () => {
+    // El PIN y la configuración de bloqueo son de este teléfono: no vienen en el respaldo
+    const deviceSecurity = appState.security;
     Object.assign(appState, parsed.state);
+    appState.security = deviceSecurity;
     applyTheme();
     closeModal();
     persistAndRender('Respaldo completo y alertas restaurados');
@@ -554,6 +588,16 @@ function getViewsContext() {
 // aunque varias partes de la pantalla los pidan (ver derived-cache.js).
 function render() {
   return withDerivedCache(renderUncached);
+}
+
+/** "Olvidé mi PIN": borra los datos de este teléfono (sin PIN) y recarga para restaurar un respaldo. */
+async function wipeAllDataAndReload() {
+  const fresh = getInitialState();
+  for (const k of Object.keys(appState)) delete appState[k];
+  Object.assign(appState, fresh);
+  saveState(appState);
+  await flushPendingSave().catch(() => {});
+  window.location.reload();
 }
 
 function renderUncached() {
@@ -761,6 +805,8 @@ function renderResumen() {
     .slice(0, 5);
 
   els.main.innerHTML = `
+    ${renderBackupReminderHTML(appState)}
+
     ${priceAlertHits.length > 0 ? `
       <div id="go-price-alerts-banner" class="alert-banner-card overdue" role="button" tabindex="0">
         <div>
@@ -940,6 +986,7 @@ function renderResumen() {
   document.getElementById('go-inv-banner')?.addEventListener('click', () => navigateToTab('inversiones'));
   document.getElementById('go-proj-banner')?.addEventListener('click', () => navigateToTab('proyeccion'));
   document.getElementById('go-tareas')?.addEventListener('click', () => navigateToTab('tareas'));
+  bindBackupReminder(getViewsContext());
   document.getElementById('go-movimientos')?.addEventListener('click', () => {
     ui.contaSubTab = 'diario';
     navigateToTab('contabilidad');
@@ -5031,6 +5078,8 @@ function renderSettingsContent() {
       ` : ''}
     </div>
 
+    ${renderSecuritySettingsHTML(appState)}
+
     <div class="settings-group">
       <div class="settings-group-title">Portabilidad, respaldo y actualizaciones</div>
       <div class="btn-row">
@@ -5130,10 +5179,14 @@ function renderSettingsContent() {
     });
   });
 
-  document.getElementById('btn-export-sqlite')?.addEventListener('click', () => {
+  document.getElementById('btn-export-sqlite')?.addEventListener('click', async () => {
     try {
-      exportBackupSQLite(appState);
-      showToast('Base de datos .sqlite descargada');
+      if (await exportBackupSQLite(appState)) {
+        markBackupDone(appState);
+        saveState(appState);
+        showToast('Base de datos .sqlite guardada');
+        renderSettingsContent();
+      }
     } catch (err) {
       alert(err.message || 'No se pudo exportar la base SQLite.');
     }
@@ -5143,9 +5196,24 @@ function renderSettingsContent() {
     els.sqliteInput?.click();
   });
 
-  document.getElementById('btn-export-json').addEventListener('click', () => {
-    exportBackupJSON(appState);
-    showToast('Respaldo JSON descargado');
+  document.getElementById('btn-export-json').addEventListener('click', async () => {
+    if (await exportBackupJSON(appState)) {
+      markBackupDone(appState);
+      saveState(appState);
+      showToast('Respaldo JSON guardado');
+      renderSettingsContent();
+    }
+  });
+
+  bindSecuritySettings({
+    appState,
+    els,
+    saveState,
+    showToast,
+    openModal,
+    closeModal,
+    persistAndRender,
+    rerenderSettings: renderSettingsContent,
   });
 
   document.getElementById('btn-import-json').addEventListener('click', () => {

@@ -9,10 +9,17 @@ import { migrateInvestmentLots } from './investments.js';
 import { isYieldAccount, ensureYieldIncomeAccount } from './yield-accounts.js';
 import { normalizeOffers } from './yield-compare.js';
 import {
+  getDefaultSecurity,
+  normalizeSecurity,
+  stripSecurityForBackup,
+  isEncryptedBackup,
+  encryptBackupPayload,
+} from './security.js';
+import {
   initSQLiteEngine,
   isSQLiteReady,
   persistStateToSQLite,
-  exportActiveSQLiteBytes,
+  exportBackupSQLiteBytes,
   parseSQLiteBackupBytes,
   getSQLiteDiagnostics,
 } from './sqlite-db.js';
@@ -27,6 +34,7 @@ export function getInitialState() {
     theme: 'auto', // 'auto' | 'light' | 'dark'
     simpleMode: false, // true: textos sin términos contables (Entró / Salió / Te queda)
     yieldOffers: [], // Comparador: apps que quieres comparar sin tener cuenta (paso 6)
+    security: getDefaultSecurity(), // PIN y recordatorio de respaldo (paso 8). No viaja en los respaldos.
     accounts: structuredClone(DEFAULT_ACCOUNTS),
     transactions: [],
     tasks: [],
@@ -251,6 +259,7 @@ export function sanitizeState(raw) {
     theme: ['auto', 'light', 'dark'].includes(raw.theme) ? raw.theme : 'auto',
     simpleMode: raw.simpleMode === true,
     yieldOffers: normalizeOffers(raw.yieldOffers),
+    security: normalizeSecurity(raw.security),
     accounts,
     transactions,
     tasks: Array.isArray(raw.tasks) ? raw.tasks : [],
@@ -301,41 +310,76 @@ function buildBackupSummary(sanitized, exportedAt = null) {
   };
 }
 
-export function exportBackupJSON(state) {
-  const payload = {
+/** Contenido de un respaldo: todos tus datos, sin el PIN ni la configuración de bloqueo del teléfono. */
+export function buildBackupPayload(state) {
+  return {
     app: 'BalanceT-ContaFlash',
     version: 3,
     exportedAt: new Date().toISOString(),
-    data: state,
+    data: stripSecurityForBackup(state),
   };
-  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  const dateStamp = new Date().toISOString().slice(0, 10);
-  a.href = url;
-  a.download = `contaflash-backup-${dateStamp}.json`;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
 }
 
-export function exportBackupSQLite(state) {
-  const bytes = exportActiveSQLiteBytes(state);
-  const blob = new Blob([bytes], { type: 'application/vnd.sqlite3' });
+/**
+ * Guarda un archivo. En iPhone abre "Compartir" (Guardar en Archivos, iCloud Drive, AirDrop...);
+ * si no se puede, lo descarga. Devuelve false si cancelaste.
+ */
+export async function saveBackupFile(blob, filename) {
+  const file = typeof File === 'function' ? new File([blob], filename, { type: blob.type }) : null;
+  if (file && navigator.canShare?.({ files: [file] }) && navigator.share) {
+    try {
+      await navigator.share({ files: [file], title: filename });
+      return true;
+    } catch (err) {
+      if (err?.name === 'AbortError') return false;
+      // NotAllowedError u otro: seguimos con la descarga normal
+    }
+  }
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
-  const dateStamp = new Date().toISOString().slice(0, 10);
   a.href = url;
-  a.download = `balancet-db-${dateStamp}.sqlite`;
+  a.download = filename;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return true;
+}
+
+function dateStamp() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+export async function exportBackupJSON(state) {
+  const blob = new Blob([JSON.stringify(buildBackupPayload(state), null, 2)], { type: 'application/json' });
+  return saveBackupFile(blob, `contaflash-backup-${dateStamp()}.json`);
+}
+
+/** Respaldo cifrado: el archivo solo se puede abrir con tu contraseña. */
+export async function exportEncryptedBackup(state, password) {
+  const envelope = await encryptBackupPayload(buildBackupPayload(state), password);
+  const blob = new Blob([JSON.stringify(envelope)], { type: 'application/json' });
+  return saveBackupFile(blob, `balancet-cifrado-${dateStamp()}.json`);
+}
+
+export async function exportBackupSQLite(state) {
+  const bytes = await exportBackupSQLiteBytes(state);
+  const blob = new Blob([bytes], { type: 'application/vnd.sqlite3' });
+  return saveBackupFile(blob, `balancet-db-${dateStamp()}.sqlite`);
+}
+
+/** Error que avisa que el archivo está cifrado: trae el sobre para pedir la contraseña. */
+export class EncryptedBackupError extends Error {
+  constructor(envelope) {
+    super('Este respaldo está cifrado: escribe su contraseña.');
+    this.name = 'EncryptedBackupError';
+    this.envelope = envelope;
+  }
 }
 
 export function parseBackupJSON(text) {
-  const parsed = JSON.parse(text);
+  const parsed = typeof text === 'string' ? JSON.parse(text) : text;
+  if (isEncryptedBackup(parsed)) throw new EncryptedBackupError(parsed);
   const candidate = parsed?.data && typeof parsed.data === 'object' ? parsed.data : parsed;
   if (!candidate || typeof candidate !== 'object') {
     throw new Error('El archivo no contiene un JSON válido.');
