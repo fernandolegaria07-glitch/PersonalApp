@@ -1,2 +1,5 @@
 .DS_Store
 Thumbs.db
+
+# Carpetas de trabajo locales de Claude Code (no son parte de la app)
+.claude/
