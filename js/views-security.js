@@ -41,12 +41,12 @@ export function renderBackupReminderHTML(appState) {
   if (!r.due) return '';
   return `
     <div id="backup-reminder" class="alert-banner-card" role="region" aria-label="Recordatorio de respaldo">
-      <div style="flex:1; min-width:0;">
-        <div style="font-weight:750; font-size:13.5px;">💾 ${r.never ? 'Aún no tienes ningún respaldo' : `Tu último respaldo fue hace ${r.daysSince} días`}</div>
-        <div style="font-size:12px; color:var(--text-secondary); margin-top:2px;">
+      <div class="flex-1 minw-0">
+        <div class="fw-750 fs-13_5">💾 ${r.never ? 'Aún no tienes ningún respaldo' : `Tu último respaldo fue hace ${r.daysSince} días`}</div>
+        <div class="fs-12 c-secondary mt-2">
           Tus datos solo viven en este teléfono. Si lo pierdes o se borra Safari, se pierden.
         </div>
-        <div style="display:flex; gap:8px; margin-top:8px;">
+        <div class="d-flex gap-8 mt-8">
           <button id="backup-reminder-now" class="btn btn-primary btn-sm" type="button">Respaldar ahora</button>
           <button id="backup-reminder-later" class="btn btn-secondary btn-sm" type="button">En 3 días</button>
         </div>
@@ -72,36 +72,36 @@ export function renderSecuritySettingsHTML(appState) {
   return `
     <div class="settings-group">
       <div class="settings-group-title">🔒 Seguridad y respaldos</div>
-      <div class="card" style="background:var(--surface-2); padding:12px; margin-bottom:10px; font-size:12.5px; line-height:1.5;">
-        <div style="display:flex; justify-content:space-between; gap:8px; align-items:center;">
+      <div class="card bg-surface-2 p-12 mb-10 fs-12_5 lh-1_5">
+        <div class="d-flex justify-between gap-8 items-center">
           <strong class="${reminder.due ? 'text-amber' : ''}">${describeLastBackup(s)}</strong>
-          <select id="sec-backup-every" class="select" style="max-width:48%; padding:6px 8px; font-size:12.5px;" aria-label="Recordarme hacer respaldo">
+          <select id="sec-backup-every" class="select maxw-48p p-6-8 fs-12_5" aria-label="Recordarme hacer respaldo">
             ${BACKUP_EVERY_OPTIONS.map((o) => `<option value="${o.days}" ${o.days === s.backupEveryDays ? 'selected' : ''}>${o.label}</option>`).join('')}
           </select>
         </div>
-        <div style="color:var(--text-secondary); margin-top:4px;">
+        <div class="c-secondary mt-4">
           Guarda el archivo en iCloud Drive o Archivos. El respaldo no incluye tu PIN.
         </div>
       </div>
       <div class="btn-row">
-        <button id="sec-backup-encrypted" class="btn btn-primary btn-sm" style="flex:1" type="button">🔐 Respaldo cifrado</button>
-        <button id="sec-backup-plain" class="btn btn-secondary btn-sm" style="flex:1" type="button">⬇ Respaldo normal</button>
+        <button id="sec-backup-encrypted" class="btn btn-primary btn-sm flex-1" type="button">🔐 Respaldo cifrado</button>
+        <button id="sec-backup-plain" class="btn btn-secondary btn-sm flex-1" type="button">⬇ Respaldo normal</button>
       </div>
 
-      <div class="settings-group-title" style="margin-top:14px;">PIN de bloqueo</div>
+      <div class="settings-group-title mt-14">PIN de bloqueo</div>
       ${s.pin ? `
         <div class="segmented" role="group" aria-label="Bloquear después de">
           ${LOCK_AFTER_OPTIONS.map((o) => `<button class="seg-btn ${o.minutes === s.lockAfterMinutes ? 'active' : ''}" data-lock-after="${o.minutes}" type="button">${o.label}</button>`).join('')}
         </div>
-        <div style="font-size:11.5px; color:var(--text-secondary); margin:6px 2px 8px;">Pide el PIN al abrir la app y al volver después de ese tiempo.</div>
+        <div class="fs-11_5 c-secondary m-6-2-8">Pide el PIN al abrir la app y al volver después de ese tiempo.</div>
         <div class="btn-row">
-          <button id="sec-pin-change" class="btn btn-secondary btn-sm" style="flex:1" type="button">Cambiar PIN</button>
-          <button id="sec-pin-remove" class="btn btn-secondary btn-sm" style="flex:1" type="button">Quitar PIN</button>
+          <button id="sec-pin-change" class="btn btn-secondary btn-sm flex-1" type="button">Cambiar PIN</button>
+          <button id="sec-pin-remove" class="btn btn-secondary btn-sm flex-1" type="button">Quitar PIN</button>
         </div>
       ` : `
-        <button id="sec-pin-set" class="btn btn-secondary btn-sm" style="width:100%;" type="button">🔢 Activar PIN</button>
+        <button id="sec-pin-set" class="btn btn-secondary btn-sm w-full" type="button">🔢 Activar PIN</button>
       `}
-      <div style="font-size:11px; color:var(--text-secondary); margin-top:8px; line-height:1.45;">
+      <div class="fs-11 c-secondary mt-8 lh-1_45">
         El PIN evita que alguien vea tus finanzas si agarra tu teléfono desbloqueado. No cifra los datos guardados
         en el teléfono: para eso está el respaldo cifrado.
       </div>
@@ -165,11 +165,11 @@ export function openBackupChoiceModal(ctx) {
   ctx.openModal();
   ctx.els.modalSheet.innerHTML = `
     ${sheetHeader('💾 Respaldar mis datos')}
-    <p style="font-size:13px; color:var(--text-secondary); margin:0 0 12px; line-height:1.45;">
+    <p class="fs-13 c-secondary m-0-0-12 lh-1_45">
       Se genera un archivo con todos tus datos. En iPhone elige <strong>Guardar en Archivos</strong> → iCloud Drive.
     </p>
-    <button id="bc-encrypted" class="btn btn-primary" type="button" style="width:100%;">🔐 Cifrado con contraseña (recomendado)</button>
-    <button id="bc-plain" class="btn btn-secondary" type="button" style="width:100%; margin-top:8px;">⬇ Normal (sin contraseña)</button>
+    <button id="bc-encrypted" class="btn btn-primary w-full" type="button">🔐 Cifrado con contraseña (recomendado)</button>
+    <button id="bc-plain" class="btn btn-secondary w-full mt-8" type="button">⬇ Normal (sin contraseña)</button>
   `;
   document.getElementById('close-modal').addEventListener('click', ctx.closeModal);
   document.getElementById('bc-encrypted').addEventListener('click', () => openEncryptedBackupModal(ctx));
@@ -186,7 +186,7 @@ function openEncryptedBackupModal(ctx) {
   ctx.openModal();
   ctx.els.modalSheet.innerHTML = `
     ${sheetHeader('🔐 Respaldo cifrado')}
-    <p style="font-size:13px; color:var(--text-secondary); margin:0 0 12px; line-height:1.45;">
+    <p class="fs-13 c-secondary m-0-0-12 lh-1_45">
       Solo se podrá abrir con esta contraseña. <strong>Si la olvidas, nadie puede recuperar el respaldo</strong>,
       ni siquiera tú. Guárdala en un lugar seguro (por ejemplo, en Contraseñas de iPhone).
     </p>
@@ -199,7 +199,7 @@ function openEncryptedBackupModal(ctx) {
         <label class="form-label" for="enc-pass2">Repite la contraseña</label>
         <input id="enc-pass2" class="input" type="password" autocomplete="new-password" required minlength="8" />
       </div>
-      <p id="enc-error" class="text-red" style="font-size:12.5px; margin:0 0 8px;"></p>
+      <p id="enc-error" class="text-red fs-12_5 m-0-0-8"></p>
       <button id="enc-submit" class="btn btn-primary" type="submit">Cifrar y guardar</button>
     </form>
   `;
@@ -234,13 +234,13 @@ export function openDecryptBackupModal(ctx, envelope, onDecrypted) {
   ctx.openModal();
   ctx.els.modalSheet.innerHTML = `
     ${sheetHeader('🔐 Respaldo cifrado')}
-    <p style="font-size:13px; color:var(--text-secondary); margin:0 0 12px;">Escribe la contraseña con la que lo guardaste.</p>
+    <p class="fs-13 c-secondary m-0-0-12">Escribe la contraseña con la que lo guardaste.</p>
     <form id="dec-form">
       <div class="form-group">
         <label class="form-label" for="dec-pass">Contraseña</label>
         <input id="dec-pass" class="input" type="password" autocomplete="current-password" required />
       </div>
-      <p id="dec-error" class="text-red" style="font-size:12.5px; margin:0 0 8px;"></p>
+      <p id="dec-error" class="text-red fs-12_5 m-0-0-8"></p>
       <button id="dec-submit" class="btn btn-primary" type="submit">Abrir respaldo</button>
     </form>
   `;
@@ -271,14 +271,14 @@ function openPinModal(ctx, mode) {
   ctx.els.modalSheet.innerHTML = `
     ${sheetHeader(titles[mode])}
     ${backupWarning ? `
-      <div class="card" style="background:rgba(245, 158, 11, 0.12); padding:10px 12px; margin-bottom:12px; font-size:12.5px; line-height:1.45;">
+      <div class="card bg-amber-tint p-10-12 mb-12 fs-12_5 lh-1_45">
         ⚠️ Haz un respaldo antes: si olvidas el PIN, la única forma de entrar es borrar los datos y restaurarlos.
       </div>
     ` : ''}
     <form id="pin-form">
       ${needsCurrent ? pinInput('pin-current', 'PIN actual', true) : ''}
       ${needsNew ? `${pinInput('pin-new', 'Nuevo PIN (4 a 8 números)', !needsCurrent)}${pinInput('pin-new2', 'Repite el nuevo PIN')}` : ''}
-      <p id="pin-error" class="text-red" style="font-size:12.5px; margin:0 0 8px;"></p>
+      <p id="pin-error" class="text-red fs-12_5 m-0-0-8"></p>
       <button id="pin-submit" class="btn ${mode === 'remove' ? 'btn-danger' : 'btn-primary'}" type="submit">${mode === 'remove' ? 'Quitar PIN' : 'Guardar PIN'}</button>
     </form>
   `;

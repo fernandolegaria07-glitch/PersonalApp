@@ -100,7 +100,7 @@ export function renderRendimientosView(ctx) {
   els.main.innerHTML = `
     ${accounts.length > 0 ? renderYieldTabsHTML(ui) : ''}
     <div class="search-bar">
-      <button id="btn-new-yield" class="btn btn-primary btn-sm" style="flex:1;" type="button">+ Cuenta que rinde</button>
+      <button id="btn-new-yield" class="btn btn-primary btn-sm flex-1" type="button">+ Cuenta que rinde</button>
     </div>
 
     ${accounts.length === 0 ? `
@@ -115,13 +115,13 @@ export function renderRendimientosView(ctx) {
         <button id="btn-first-yield" class="btn btn-primary btn-sm" type="button">+ Agregar mi primera cuenta</button>
       </div>
     ` : `
-      <section class="card hero-card" style="background: linear-gradient(140deg, #052e16 0%, #15803d 55%, #10b981 100%);">
+      <section class="card hero-card hero-bg-rendimientos">
         <div class="report-hero-top">
           <div class="hero-label">Total en cuentas que rinden (estimado hoy)</div>
           <div class="savings-pill">≈ ${pct(avgRate)} anual</div>
         </div>
         <div class="report-hero-amount num">${formatCurrency(totalToday)}</div>
-        <div class="hero-grid" style="margin-top:8px; grid-template-columns:repeat(3, 1fr); gap:8px;">
+        <div class="hero-grid mt-8 cols-3 gap-8">
           <div class="hero-mini"><span>Ganas al mes (aprox.)</span><strong class="num">+${formatCurrency(totalMonthly)}</strong></div>
           <div class="hero-mini"><span>Este mes, en curso</span><strong class="num">+${formatCurrency(totalInProgress)}</strong></div>
           <div class="hero-mini"><span>Registrado en ${today.slice(0, 4)}</span><strong class="num">+${formatCurrency(totalYear)}</strong></div>
@@ -132,7 +132,7 @@ export function renderRendimientosView(ctx) {
         ${summaries.map((s) => renderYieldCardHTML(s, ui, ctx)).join('')}
       </div>
 
-      <p style="font-size:11.5px; color:var(--text-secondary); line-height:1.5; margin:4px 2px 0;">
+      <p class="fs-11_5 c-secondary lh-1_5 m-4-2-0">
         ℹ️ Los rendimientos del mes en curso son un <strong>estimado</strong>: se registran en Cuentas T (cuenta
         <strong>406 Rendimientos</strong>) cuando termina el mes. Si tu app real dice otra cifra, usa
         <strong>Ajustar a saldo real</strong>. Las apps cambian su tasa seguido: cuando lo hagan, usa <strong>Tasas</strong>
@@ -173,39 +173,39 @@ function renderYieldCardHTML(s, ui, ctx) {
   const overCap = s.capExceeded ? round2(s.estimatedToday - s.currentRate.capAmount) : 0;
 
   return `
-    <article class="card" style="padding:14px;">
-      <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
-        <div style="min-width:0;">
-          <div style="font-weight:780; font-size:15px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
+    <article class="card p-14">
+      <div class="d-flex justify-between items-start gap-8">
+        <div class="minw-0">
+          <div class="fw-780 fs-15 ov-hidden ellipsis nowrap">
             ${acc.icon || '🌱'} ${escapeHTML(acc.name)}
-            ${cfg.paused ? '<span class="tag" style="margin-left:4px;">En pausa</span>' : ''}
+            ${cfg.paused ? '<span class="tag ml-4">En pausa</span>' : ''}
           </div>
-          <div style="font-size:12px; color:var(--text-secondary); margin-top:2px;">
+          <div class="fs-12 c-secondary mt-2">
             ${escapeHTML(rateText(s.currentRate))} · Pago ${YIELD_PAYOUTS[cfg.payout]?.short.toLowerCase() || 'diario'}
           </div>
         </div>
-        <div style="text-align:right;">
-          <div class="num" style="font-weight:820; font-size:17px;">${formatCurrency(s.estimatedToday)}</div>
-          <div style="font-size:11px; color:var(--text-secondary);">estimado hoy</div>
+        <div class="text-right">
+          <div class="num fw-820 fs-17">${formatCurrency(s.estimatedToday)}</div>
+          <div class="fs-11 c-secondary">estimado hoy</div>
         </div>
       </div>
 
-      <div class="kpi-grid" style="margin-top:10px;">
-        <div class="kpi-card"><div class="kpi-title">En Cuentas T</div><div class="kpi-value num" style="font-size:15px;">${formatCurrency(s.ledgerBalance)}</div></div>
-        <div class="kpi-card"><div class="kpi-title">En curso (${s.inProgress.days} días)</div><div class="kpi-value num text-green" style="font-size:15px;">+${formatCurrency(s.inProgress.amount)}</div></div>
-        <div class="kpi-card"><div class="kpi-title">Ganas al mes (aprox.)</div><div class="kpi-value num text-green" style="font-size:15px;">+${formatCurrency(s.monthlyEstimate)}</div></div>
-        <div class="kpi-card"><div class="kpi-title">Total ganado</div><div class="kpi-value num" style="font-size:15px;">${formatCurrency(s.totalEarned)}</div></div>
+      <div class="kpi-grid mt-10">
+        <div class="kpi-card"><div class="kpi-title">En Cuentas T</div><div class="kpi-value num fs-15">${formatCurrency(s.ledgerBalance)}</div></div>
+        <div class="kpi-card"><div class="kpi-title">En curso (${s.inProgress.days} días)</div><div class="kpi-value num text-green fs-15">+${formatCurrency(s.inProgress.amount)}</div></div>
+        <div class="kpi-card"><div class="kpi-title">Ganas al mes (aprox.)</div><div class="kpi-value num text-green fs-15">+${formatCurrency(s.monthlyEstimate)}</div></div>
+        <div class="kpi-card"><div class="kpi-title">Total ganado</div><div class="kpi-value num fs-15">${formatCurrency(s.totalEarned)}</div></div>
       </div>
 
       ${s.capExceeded ? `
-        <div class="card" style="background:rgba(245, 158, 11, 0.12); padding:10px 12px; margin-top:10px; font-size:12.5px; line-height:1.45;">
+        <div class="card bg-amber-tint p-10-12 mt-10 fs-12_5 lh-1_45">
           ⚠️ Tienes <strong class="num">${formatCurrency(overCap)}</strong> arriba del tope de ${formatCurrency(s.currentRate.capAmount)},
           que solo gana ${pct(s.currentRate.rateAbove)}. Tu tasa real es <strong>${pct(s.effectiveRate)}</strong>.
           Podrías mover ese excedente a otra cuenta que rinda más.
         </div>
       ` : ''}
 
-      <div class="inv-action-row" style="display:flex; flex-wrap:wrap; gap:6px; margin-top:10px;">
+      <div class="inv-action-row d-flex flex-wrap gap-6 mt-10">
         <button class="preset-chip" data-yield-deposit="${acc.id}" type="button">⬇️ Depositar</button>
         <button class="preset-chip" data-yield-withdraw="${acc.id}" type="button">⬆️ Retirar</button>
         <button class="preset-chip" data-yield-adjust="${acc.id}" type="button">🎯 Ajustar a saldo real</button>
@@ -213,20 +213,20 @@ function renderYieldCardHTML(s, ui, ctx) {
         <button class="preset-chip" data-yield-edit="${acc.id}" type="button">✏️ Editar</button>
       </div>
 
-      <button class="link-btn" data-yield-toggle="${acc.id}" type="button" style="font-size:12.5px; margin-top:10px;">
+      <button class="link-btn fs-12_5 mt-10" data-yield-toggle="${acc.id}" type="button">
         ${open ? '▲ Ocultar rendimientos mes a mes' : `▼ Ver rendimientos mes a mes (${s.history.length})`}
       </button>
 
       ${open ? `
-        <div style="margin-top:8px; font-size:12.5px;">
-          <div class="statement-row" style="display:flex; justify-content:space-between; padding:6px 0; border-bottom:1px solid var(--border);">
+        <div class="mt-8 fs-12_5">
+          <div class="statement-row d-flex justify-between p-6-0" style="border-bottom:1px solid var(--border);">
             <span>${monthShortLabel(getTodayISO().slice(0, 7))} · <em>en curso, estimado</em></span>
             <strong class="num text-green">+${formatCurrency(s.inProgress.amount)}</strong>
           </div>
           ${s.history.length === 0 ? `
-            <p style="color:var(--text-secondary); margin:8px 0 0;">Aún no hay meses cerrados. El primer rendimiento se registra al terminar el mes.</p>
+            <p class="c-secondary m-8-0-0">Aún no hay meses cerrados. El primer rendimiento se registra al terminar el mes.</p>
           ` : s.history.map((h) => `
-            <div class="statement-row" style="display:flex; justify-content:space-between; padding:6px 0; border-bottom:1px solid var(--border);">
+            <div class="statement-row d-flex justify-between p-6-0" style="border-bottom:1px solid var(--border);">
               <span>${monthShortLabel(h.date.slice(0, 7))}${h.type === 'ajuste'
                 ? ` · ajuste al ${ctx.formatDateShort(h.date)}`
                 : h.from.slice(8) !== '01' || addDaysISO(h.to, 1).slice(8) !== '01'
@@ -235,7 +235,7 @@ function renderYieldCardHTML(s, ui, ctx) {
               <strong class="num ${h.amount >= 0 ? 'text-green' : 'text-red'}">${h.amount >= 0 ? '+' : '−'}${formatCurrency(Math.abs(h.amount))}</strong>
             </div>
           `).join('')}
-          <p style="color:var(--text-secondary); margin:8px 0 0; font-size:11.5px;">
+          <p class="c-secondary m-8-0-0 fs-11_5">
             Registrado hasta el ${s.accruedThrough ? ctx.formatDateShort(s.accruedThrough) + ' ' + s.accruedThrough.slice(0, 4) : '—'}.
           </p>
         </div>
@@ -270,7 +270,7 @@ function openYieldAccountModal(ctx, existing) {
       </div>
 
       ${!isEdit ? `
-        <div class="segmented" style="margin-bottom:12px;">
+        <div class="segmented mb-12">
           <button class="seg-btn ${mode === 'nueva' ? 'active' : ''}" data-ymode="nueva" type="button">Cuenta nueva</button>
           <button class="seg-btn ${mode === 'convertir' ? 'active' : ''}" data-ymode="convertir" type="button" ${convertible.length === 0 ? 'disabled' : ''}>Usar una que ya tengo</button>
         </div>
@@ -281,7 +281,7 @@ function openYieldAccountModal(ctx, existing) {
           <div class="form-group">
             <label class="form-label" for="y-existing">Cuenta de Activo</label>
             <select id="y-existing" class="select">${convertible.map((a) => accOption(a)).join('')}</select>
-            <small style="color:var(--text-secondary);">Se queda con su saldo y sus movimientos. Desde la fecha de inicio empieza a rendir.</small>
+            <small class="c-secondary">Se queda con su saldo y sus movimientos. Desde la fecha de inicio empieza a rendir.</small>
           </div>
         ` : ''}
 
@@ -326,7 +326,7 @@ function openYieldAccountModal(ctx, existing) {
           <select id="y-payout" class="select">
             ${Object.entries(YIELD_PAYOUTS).map(([k, v]) => `<option value="${k}" ${k === (cfg?.payout || 'diario') ? 'selected' : ''}>${v.label}</option>`).join('')}
           </select>
-          <small style="color:var(--text-secondary);">Si no sabes, deja "Diario": la mayoría de las apps pagan así.</small>
+          <small class="c-secondary">Si no sabes, deja "Diario": la mayoría de las apps pagan así.</small>
         </div>
 
         ${!isEdit && mode === 'nueva' ? `
@@ -346,15 +346,15 @@ function openYieldAccountModal(ctx, existing) {
         ` : ''}
 
         ${isEdit ? `
-          <label class="checkbox-row" style="display:flex; gap:8px; align-items:center; margin:4px 0 12px; font-size:13px;">
+          <label class="checkbox-row d-flex gap-8 items-center m-4-0-12 fs-13">
             <input id="y-paused" type="checkbox" ${cfg.paused ? 'checked' : ''} /> Pausar (deja de calcular rendimiento)
           </label>
-          ${posted ? '<p style="font-size:11.5px; color:var(--text-secondary); margin:0 0 10px;">La fecha de inicio ya no se puede cambiar porque hay rendimientos registrados. Para un cambio de tasa usa <strong>Tasas</strong>.</p>' : ''}
+          ${posted ? '<p class="fs-11_5 c-secondary m-0-0-10">La fecha de inicio ya no se puede cambiar porque hay rendimientos registrados. Para un cambio de tasa usa <strong>Tasas</strong>.</p>' : ''}
         ` : ''}
 
-        <p id="y-error" class="text-red" style="font-size:12.5px; margin:0 0 8px;"></p>
+        <p id="y-error" class="text-red fs-12_5 m-0-0-8"></p>
         <button class="btn btn-primary" type="submit">${isEdit ? 'Guardar cambios' : 'Agregar cuenta'}</button>
-        ${isEdit ? '<button id="y-remove" class="btn btn-secondary" type="button" style="margin-top:8px; width:100%;">Quitar rendimiento (la cuenta se queda)</button>' : ''}
+        ${isEdit ? '<button id="y-remove" class="btn btn-secondary mt-8 w-full" type="button">Quitar rendimiento (la cuenta se queda)</button>' : ''}
       </form>
     `;
 
@@ -498,10 +498,10 @@ function openYieldMoveModal(ctx, account, mode) {
         <label class="form-label" for="ym-other">${isDeposit ? 'Sale de' : 'Llega a'}</label>
         <select id="ym-other" class="select">${others.map((a) => accOption(a, defaultOther)).join('')}</select>
       </div>
-      <p style="font-size:11.5px; color:var(--text-secondary); margin:0 0 10px;">
+      <p class="fs-11_5 c-secondary m-0-0-10">
         Se registra como transferencia en Cuentas T. ${isDeposit ? 'El dinero empieza a rendir al día siguiente.' : ''}
       </p>
-      <p id="ym-error" class="text-red" style="font-size:12.5px; margin:0 0 8px;"></p>
+      <p id="ym-error" class="text-red fs-12_5 m-0-0-8"></p>
       <button class="btn btn-primary" type="submit">${isDeposit ? 'Depositar' : 'Retirar'}</button>
     </form>
   `;
@@ -547,7 +547,7 @@ function openYieldAdjustModal(ctx, account) {
       <h2 class="sheet-title">🎯 Ajustar ${escapeHTML(account.name)}</h2>
       <button class="sheet-close" id="close-modal" type="button">✕</button>
     </div>
-    <p style="font-size:13px; color:var(--text-secondary); margin:0 0 12px; line-height:1.45;">
+    <p class="fs-13 c-secondary m-0-0-12 lh-1_45">
       Abre tu app de ${escapeHTML(account.yieldConfig.provider || account.name)} y copia el saldo que te muestra.
       La diferencia se registra como rendimiento (o como ajuste, si es menor).
     </p>
@@ -562,7 +562,7 @@ function openYieldAdjustModal(ctx, account) {
           <input id="ya-date" class="input" type="date" required value="${getTodayISO()}" />
         </div>
       </div>
-      <div id="ya-preview" class="card" style="background:var(--surface-2); padding:12px; font-size:12.5px; line-height:1.6; margin-bottom:12px;">
+      <div id="ya-preview" class="card bg-surface-2 p-12 fs-12_5 lh-1_6 mb-12">
         Captura el saldo para ver la diferencia.
       </div>
       <button id="ya-submit" class="btn btn-primary" type="submit" disabled>Registrar ajuste</button>
@@ -588,11 +588,11 @@ function openYieldAdjustModal(ctx, account) {
         <div>En Cuentas T: <strong class="num">${formatCurrency(current.ledgerBalance)}</strong></div>
         <div>La app estimaba: <strong class="num">${formatCurrency(est)}</strong> (+${formatCurrency(current.estimated)} de rendimiento sin registrar)</div>
         <div>Tu saldo real: <strong class="num">${formatCurrency(current.real)}</strong></div>
-        <div style="margin-top:6px;">Se registra:
+        <div class="mt-6">Se registra:
           <strong class="num ${current.diff >= 0 ? 'text-green' : 'text-red'}">${current.diff >= 0 ? '+' : '−'}${formatCurrency(Math.abs(current.diff))}</strong>
-          ${Math.abs(current.differenceVsEstimate) >= 0.01 ? `<span style="color:var(--text-secondary);">(${current.differenceVsEstimate > 0 ? '+' : '−'}${formatCurrency(Math.abs(current.differenceVsEstimate))} vs. lo estimado)</span>` : '<span class="text-green">· coincide con lo estimado ✓</span>'}
+          ${Math.abs(current.differenceVsEstimate) >= 0.01 ? `<span class="c-secondary">(${current.differenceVsEstimate > 0 ? '+' : '−'}${formatCurrency(Math.abs(current.differenceVsEstimate))} vs. lo estimado)</span>` : '<span class="text-green">· coincide con lo estimado ✓</span>'}
         </div>
-        ${current.diff < 0 ? '<div style="margin-top:6px; color:var(--text-secondary);">Si es menor, puede ser ISR retenido o un retiro que no registraste. Si fue un retiro, mejor usa "Retirar".</div>' : ''}
+        ${current.diff < 0 ? '<div class="mt-6 c-secondary">Si es menor, puede ser ISR retenido o un retiro que no registraste. Si fue un retiro, mejor usa "Retirar".</div>' : ''}
       `;
       btn.disabled = false;
     } catch (err) {
@@ -628,24 +628,24 @@ function openYieldRatesModal(ctx, account) {
         <h2 class="sheet-title">📈 Tasas de ${escapeHTML(account.name)}</h2>
         <button class="sheet-close" id="close-modal" type="button">✕</button>
       </div>
-      <div class="list-stack" style="margin-bottom:14px;">
+      <div class="list-stack mb-14">
         ${[...s.rates].reverse().map((r, i, arr) => {
           const isFirst = i === arr.length - 1;
           const isCurrent = s.currentRate && r.from === s.currentRate.from;
           const locked = s.accruedThrough && r.from <= s.accruedThrough;
           return `
-            <div class="card" style="padding:10px 12px; display:flex; justify-content:space-between; align-items:center; gap:8px;">
+            <div class="card p-10-12 d-flex justify-between items-center gap-8">
               <div>
-                <div style="font-weight:720; font-size:13.5px;">${escapeHTML(rateText(r))}</div>
-                <div style="font-size:11.5px; color:var(--text-secondary);">Desde el ${ctx.formatDateShort(r.from)} ${r.from.slice(0, 4)}${isCurrent ? ' · <strong>vigente</strong>' : r.from > getTodayISO() ? ' · programada' : ''}</div>
+                <div class="fw-720 fs-13_5">${escapeHTML(rateText(r))}</div>
+                <div class="fs-11_5 c-secondary">Desde el ${ctx.formatDateShort(r.from)} ${r.from.slice(0, 4)}${isCurrent ? ' · <strong>vigente</strong>' : r.from > getTodayISO() ? ' · programada' : ''}</div>
               </div>
-              ${!isFirst && !locked ? `<button class="link-btn text-red" data-del-rate="${r.from}" type="button" style="font-size:12px;">Quitar</button>` : ''}
+              ${!isFirst && !locked ? `<button class="link-btn text-red fs-12" data-del-rate="${r.from}" type="button">Quitar</button>` : ''}
             </div>
           `;
         }).join('')}
       </div>
 
-      <h3 class="section-title" style="margin:0 0 8px;">Registrar cambio de tasa</h3>
+      <h3 class="section-title m-0-0-8">Registrar cambio de tasa</h3>
       <form id="yrate-form">
         <div class="form-row">
           <div class="form-group">
@@ -667,7 +667,7 @@ function openYieldRatesModal(ctx, account) {
             <input id="yr-above" class="input num" type="number" inputmode="decimal" step="0.01" min="0" max="100" placeholder="0" value="${s.currentRate?.capAmount ? s.currentRate.rateAbove : ''}" />
           </div>
         </div>
-        <p class="text-red" style="font-size:12.5px; margin:0 0 8px;">${escapeHTML(errorMsg)}</p>
+        <p class="text-red fs-12_5 m-0-0-8">${escapeHTML(errorMsg)}</p>
         <button class="btn btn-primary" type="submit">Guardar nueva tasa</button>
       </form>
     `;
@@ -750,27 +750,27 @@ function renderComparadorView(ctx) {
   els.main.innerHTML = `
     ${renderYieldTabsHTML(ui)}
 
-    <div class="search-bar" style="align-items:center;">
-      <input id="cmp-amount" class="input num" type="number" inputmode="decimal" step="0.01" min="0"
+    <div class="search-bar items-center">
+      <input id="cmp-amount" class="input num flex-1" type="number" inputmode="decimal" step="0.01" min="0"
         placeholder="Tu saldo: ${formatCurrency(r.currentTotal)}" value="${r.isSimulation ? escapeHTML(String(ui.cmpAmount)) : ''}"
-        aria-label="Monto a repartir" style="flex:1;" />
+        aria-label="Monto a repartir" />
       ${r.isSimulation ? '<button id="cmp-reset" class="btn btn-secondary btn-sm" type="button">Mi saldo</button>' : ''}
     </div>
 
-    <section class="card hero-card" style="background: linear-gradient(140deg, #1e1b4b 0%, #4338ca 55%, #0ea5e9 100%);">
+    <section class="card hero-card hero-bg-comparador">
       ${r.isSimulation ? `
         <div class="report-hero-top">
           <div class="hero-label">Si tuvieras ${formatCurrency(r.total)} repartido así</div>
           <div class="savings-pill">≈ ${pct(r.bestRate)} anual</div>
         </div>
-        <div class="report-hero-amount num">+${formatCurrency(r.bestAnnual)} <span style="font-size:15px; opacity:0.8; font-weight:600;">al año</span></div>
-        <div style="font-size:12.5px; opacity:0.9;">≈ ${perMonth(r.bestAnnual)} al mes. Es una simulación: no cambia nada.</div>
+        <div class="report-hero-amount num">+${formatCurrency(r.bestAnnual)} <span class="fs-15 op-80 fw-600">al año</span></div>
+        <div class="fs-12_5 op-90">≈ ${perMonth(r.bestAnnual)} al mes. Es una simulación: no cambia nada.</div>
       ` : `
         <div class="report-hero-top">
           <div class="hero-label">Con tus ${formatCurrency(r.currentTotal)} en cuentas que rinden</div>
           <div class="savings-pill">${worthIt ? `+${formatCurrency(r.gainPerYear)} al año` : '✓ Ya es el mejor reparto'}</div>
         </div>
-        <div class="hero-grid" style="margin-top:6px;">
+        <div class="hero-grid mt-6">
           <div class="hero-mini"><span>Hoy ganas al año</span><strong class="num">${formatCurrency(r.currentAnnual)}</strong><span>${pct(r.currentRate)} · ${perMonth(r.currentAnnual)}/mes</span></div>
           <div class="hero-mini"><span>Repartido mejor</span><strong class="num">${formatCurrency(r.bestAnnual)}</strong><span>${pct(r.bestRate)} · ${perMonth(r.bestAnnual)}/mes</span></div>
         </div>
@@ -781,26 +781,26 @@ function renderComparadorView(ctx) {
       <div class="section-head"><h3 class="section-title">Qué mover</h3></div>
       <div class="list-stack">
         ${r.moves.map((m, i) => `
-          <article class="card" style="padding:12px 14px;">
-            <div style="font-size:14px; line-height:1.45;">
+          <article class="card p-12-14">
+            <div class="fs-14 lh-1_45">
               Mueve <strong class="num">${formatCurrency(m.amount)}</strong> de ${optionLabel(m.from, escapeHTML)} a ${optionLabel(m.to, escapeHTML)}
-              ${m.to.kind === 'oferta' ? '<span class="tag" style="margin-left:2px;">Oferta</span>' : ''}
+              ${m.to.kind === 'oferta' ? '<span class="tag ml-2">Oferta</span>' : ''}
             </div>
-            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:6px;">
-              <span class="num text-green" style="font-weight:760; font-size:13px;">+${formatCurrency(m.gainPerYear)} al año · +${perMonth(m.gainPerYear)}/mes</span>
+            <div class="d-flex justify-between items-center gap-8 mt-6">
+              <span class="num text-green fw-760 fs-13">+${formatCurrency(m.gainPerYear)} al año · +${perMonth(m.gainPerYear)}/mes</span>
               ${m.from.kind === 'cuenta' && m.to.kind === 'cuenta'
                 ? `<button class="preset-chip" data-cmp-move="${i}" type="button">Registrar</button>`
                 : ''}
             </div>
-            ${m.to.kind === 'oferta' ? '<div style="font-size:11.5px; color:var(--text-secondary); margin-top:4px;">Todavía no tienes esta cuenta. Si la abres, agrégala en <strong>Mis cuentas</strong>.</div>' : ''}
+            ${m.to.kind === 'oferta' ? '<div class="fs-11_5 c-secondary mt-4">Todavía no tienes esta cuenta. Si la abres, agrégala en <strong>Mis cuentas</strong>.</div>' : ''}
           </article>
         `).join('')}
       </div>
     ` : ''}
 
     ${r.idleTotal >= 1 && r.idleExtraAnnual >= 1 && r.idleSplit.length > 0 ? `
-      <div class="card" style="padding:12px 14px; background:rgba(16, 185, 129, 0.1);">
-        <div style="font-size:13.5px; line-height:1.5;">
+      <div class="card p-12-14 bg-green-tint">
+        <div class="fs-13_5 lh-1_5">
           💤 Tienes <strong class="num">${formatCurrency(r.idleTotal)}</strong> que no rinde en
           ${r.idle.map((x) => `${x.account.icon || ''} ${escapeHTML(x.account.name)}`).join(', ')}.
           Si lo pasas a ${r.idleSplit
@@ -813,37 +813,37 @@ function renderComparadorView(ctx) {
 
     <div class="section-head">
       <h3 class="section-title">Opciones</h3>
-      <button id="btn-new-offer" class="link-btn" type="button" style="font-size:13px;">+ Agregar oferta</button>
+      <button id="btn-new-offer" class="link-btn fs-13" type="button">+ Agregar oferta</button>
     </div>
     <div class="list-stack">
       ${r.rows.map((row) => `
-        <article class="card" style="padding:12px 14px;">
-          <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
-            <div style="min-width:0;">
-              <div style="font-weight:760; font-size:14.5px;">
+        <article class="card p-12-14">
+          <div class="d-flex justify-between items-start gap-8">
+            <div class="minw-0">
+              <div class="fw-760 fs-14_5">
                 ${optionLabel(row, escapeHTML)} ${row.kind === 'oferta' ? '<span class="tag">Oferta</span>' : ''}
               </div>
-              <div style="font-size:12px; color:var(--text-secondary); margin-top:2px;">${escapeHTML(rateText(row))}</div>
+              <div class="fs-12 c-secondary mt-2">${escapeHTML(rateText(row))}</div>
             </div>
             ${row.kind === 'oferta' ? `
-              <div style="display:flex; gap:8px;">
-                <button class="link-btn" data-edit-offer="${row.id}" type="button" style="font-size:12px;">Editar</button>
-                <button class="link-btn text-red" data-del-offer="${row.id}" type="button" style="font-size:12px;">Quitar</button>
+              <div class="d-flex gap-8">
+                <button class="link-btn fs-12" data-edit-offer="${row.id}" type="button">Editar</button>
+                <button class="link-btn text-red fs-12" data-del-offer="${row.id}" type="button">Quitar</button>
               </div>
             ` : ''}
           </div>
-          <div class="kpi-grid" style="margin-top:8px;">
+          <div class="kpi-grid mt-8">
             ${r.isSimulation ? '' : `
-              <div class="kpi-card"><div class="kpi-title">Hoy tienes</div><div class="kpi-value num" style="font-size:14.5px;">${formatCurrency(row.current)}</div>
-                <div style="font-size:11px; color:var(--text-secondary);">${formatCurrency(row.currentAnnual)}/año${row.current > 0 ? ` · ${pct(row.effectiveRate)}` : ''}</div></div>`}
-            <div class="kpi-card"><div class="kpi-title">${r.isSimulation ? 'Pondrías' : 'Sugerido'}</div><div class="kpi-value num ${!r.isSimulation && Math.abs(row.suggested - row.current) >= 1 ? 'text-accent' : ''}" style="font-size:14.5px;">${formatCurrency(row.suggested)}</div>
-              <div style="font-size:11px; color:var(--text-secondary);">${formatCurrency(row.suggestedAnnual)}/año</div></div>
+              <div class="kpi-card"><div class="kpi-title">Hoy tienes</div><div class="kpi-value num fs-14_5">${formatCurrency(row.current)}</div>
+                <div class="fs-11 c-secondary">${formatCurrency(row.currentAnnual)}/año${row.current > 0 ? ` · ${pct(row.effectiveRate)}` : ''}</div></div>`}
+            <div class="kpi-card"><div class="kpi-title">${r.isSimulation ? 'Pondrías' : 'Sugerido'}</div><div class="kpi-value num ${!r.isSimulation && Math.abs(row.suggested - row.current) >= 1 ? 'text-accent' : ''} fs-14_5">${formatCurrency(row.suggested)}</div>
+              <div class="fs-11 c-secondary">${formatCurrency(row.suggestedAnnual)}/año</div></div>
           </div>
         </article>
       `).join('')}
     </div>
 
-    <p style="font-size:11.5px; color:var(--text-secondary); line-height:1.5; margin:4px 2px 0;">
+    <p class="fs-11_5 c-secondary lh-1_5 m-4-2-0">
       ℹ️ Cálculo aproximado con la tasa vigente hoy y el saldo estimado de cada cuenta, sin ISR.
       No toma en cuenta si necesitas el dinero disponible ni la protección de cada institución
       (por ejemplo, el seguro de depósitos de las SOFIPOs). Revisa las condiciones de cada app antes de mover tu dinero.
@@ -910,7 +910,7 @@ function openOfferModal(ctx, existing) {
       <h2 class="sheet-title">${isEdit ? 'Editar oferta' : '⚖️ Oferta para comparar'}</h2>
       <button class="sheet-close" id="close-modal" type="button">✕</button>
     </div>
-    <p style="font-size:12.5px; color:var(--text-secondary); margin:0 0 12px; line-height:1.45;">
+    <p class="fs-12_5 c-secondary m-0-0-12 lh-1_45">
       Una app que todavía no usas. No crea cuentas ni movimientos: solo entra al comparador.
     </p>
     <form id="offer-form">
@@ -940,7 +940,7 @@ function openOfferModal(ctx, existing) {
         <label class="form-label" for="of-above">Tasa arriba del tope (%)</label>
         <input id="of-above" class="input num" type="number" inputmode="decimal" step="0.01" min="0" max="100" placeholder="0" value="${existing?.capAmount ? existing.rateAbove : ''}" />
       </div>
-      <p id="of-error" class="text-red" style="font-size:12.5px; margin:0 0 8px;"></p>
+      <p id="of-error" class="text-red fs-12_5 m-0-0-8"></p>
       <button class="btn btn-primary" type="submit">${isEdit ? 'Guardar' : 'Agregar al comparador'}</button>
     </form>
   `;

@@ -1,9 +1,10 @@
-const CACHE_NAME = 'balancet-cache-v27';
+const CACHE_NAME = 'balancet-cache-v28';
 const ASSETS = [
   './',
   './index.html',
   './manifest.webmanifest',
   './css/styles.css',
+  './css/utilidades.css',
   './vendor/sql-wasm.js',
   './vendor/sql-wasm.wasm',
   './js/app.js',

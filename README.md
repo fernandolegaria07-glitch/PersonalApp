@@ -26,6 +26,13 @@ Luego abre `http://localhost:8080` en tu navegador (o desde tu iPhone en la mism
 3. Toca el botón **Compartir** (cuadro con flecha hacia arriba) → **Agregar a inicio**.
 4. ¡Listo! Quedará con su ícono en tu pantalla de inicio, se abrirá en pantalla completa como app nativa, funcionará sin internet y nunca caducará.
 
+## Estilos
+
+- `css/styles.css`: componentes de la app (tarjetas, botones, ventanas, modo oscuro).
+- `css/utilidades.css`: clases pequeñas de una sola propiedad (`fs-12` = letra de 12px, `c-secondary` = texto gris, `mt-8` = margen arriba de 8px, `d-flex`, `gap-8`…). Reemplazan los `style="..."` que antes estaban escritos dentro del código JS.
+- Solo se dejan `style="..."` cuando el valor se calcula (anchos de barras, colores por categoría) o cuando el JS lo cambia después.
+- Las pruebas de pantallas revisan que cada clase de utilidad se vea igual que su estilo en línea; si una regla de `styles.css` le gana, la prueba falla.
+
 ## Pruebas
 
 La app no necesita instalar nada para funcionar; esto es solo para revisar que nada se rompa.
