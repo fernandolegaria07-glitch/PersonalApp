@@ -1049,7 +1049,7 @@ export function executeInvestmentSale(state, {
 /**
  * Obtiene tipo de cambio USD/MXN en vivo (Yahoo MXN=X vía proxy SIC si existe, o interbancario ER-API).
  */
-export async function fetchUsdMxnRate(marketSettings = {}) {
+export async function fetchUsdMxnRate(marketSettings = {}, { publicFallback = true } = {}) {
   const proxyBase = normalizeProxyBaseUrl(marketSettings?.sicProxyUrl);
 
   // 0. Proxy SIC / Yahoo MXN=X (interbancario spot exacto)
@@ -1067,6 +1067,9 @@ export async function fetchUsdMxnRate(marketSettings = {}) {
       // Fallback below
     }
   }
+
+  // Los servicios públicos piden no consultarse cada minuto (open.er-api: cada hora o menos)
+  if (!publicFallback) return null;
 
   // 1. ExchangeRate-API (interbancario global preciso, CORS *)
   try {
@@ -1098,7 +1101,8 @@ export async function fetchUsdMxnRate(marketSettings = {}) {
 
   // 3. Frankfurter BCE (respaldo interbancario oficial)
   try {
-    const res = await fetch('https://api.frankfurter.app/latest?from=USD&to=MXN', {
+    // api.frankfurter.app redirige a .dev sin permiso CORS: el navegador bloqueaba la respuesta
+    const res = await fetch('https://api.frankfurter.dev/v1/latest?base=USD&symbols=MXN', {
       signal: AbortSignal.timeout(7000),
     });
     if (res.ok) {
@@ -1130,9 +1134,18 @@ export async function fetchUsdMxnRate(marketSettings = {}) {
 /**
  * Obtiene precio real de una criptomoneda (Binance + CoinGecko, sin API key, CORS habilitado).
  */
+/** BTC-USD, BTCUSDT → BTC. "USDT" se queda como USDT (antes quedaba vacío y nunca tenía precio). */
+function cryptoBaseSymbol(ticker) {
+  const raw = normalizeTicker(ticker);
+  const base = raw.replace(/-USD$|USDT$|USD$/, '');
+  return base || raw;
+}
+
+const STABLECOINS = new Set(['USDT', 'USDC']);
+
 async function fetchCryptoQuote(ticker) {
-  const clean = normalizeTicker(ticker).replace(/-USD$|USDT$|USD$/, '');
-  if (clean === 'USDT' || clean === 'USDC') {
+  const clean = cryptoBaseSymbol(ticker);
+  if (STABLECOINS.has(clean)) {
     return { price: 1, changePct: 0, currency: 'USD', source: 'live', provider: 'Estable' };
   }
 
@@ -1358,7 +1371,17 @@ export function applyMarketRefresh(state, before, result, histRes) {
   }
 }
 
-export async function refreshAllMarketData(investments = [], marketQuotes = {}, marketSettings = {}) {
+/*
+ * Límites de consultas: con la actualización cada minuto, un ticker que falla (inexistente,
+ * sin datos en el proveedor) se volvía a pedir cada minuto y gastaba cuotas gratuitas
+ * (Twelve Data: 800 al día). Se reintenta después de un rato; el botón 🔄 sí fuerza.
+ */
+const QUOTE_RETRY_AFTER_FAIL_MS = 5 * 60 * 1000;
+const FX_PUBLIC_MIN_GAP_MS = 30 * 60 * 1000;
+const quoteFailedAt = new Map(); // ticker → última falla
+
+export async function refreshAllMarketData(investments = [], marketQuotes = {}, marketSettings = {}, { force = false } = {}) {
+  const now = Date.now();
   const updatedQuotes = { ...marketQuotes };
   const updatedSettings = { ...marketSettings };
   let fxUpdated = false;
@@ -1367,7 +1390,9 @@ export async function refreshAllMarketData(investments = [], marketQuotes = {}, 
   const failedTickers = [];
 
   // 1. Tipo de cambio USD/MXN
-  const fx = await fetchUsdMxnRate(updatedSettings);
+  // El proxy propio se consulta siempre; los servicios públicos a lo más cada 30 min (o si se fuerza)
+  const fxIsStale = now - (Number(updatedSettings.usdMxnUpdatedAt) || 0) > FX_PUBLIC_MIN_GAP_MS;
+  const fx = await fetchUsdMxnRate(updatedSettings, { publicFallback: force || fxIsStale });
   if (fx && fx.rate > 0) {
     updatedSettings.usdMxn = fx.rate;
     updatedSettings.usdMxnUpdatedAt = Date.now();
@@ -1392,10 +1417,23 @@ export async function refreshAllMarketData(investments = [], marketQuotes = {}, 
     String(updatedSettings.twelveDataKey || '').trim()
   );
 
+  const recentlyFailed = (ticker) => !force && now - (quoteFailedAt.get(ticker) || 0) < QUOTE_RETRY_AFTER_FAIL_MS;
+  const markResult = (ticker, ok) => {
+    if (ok) quoteFailedAt.delete(ticker);
+    else quoteFailedAt.set(ticker, Date.now());
+  };
+  let skippedRecentFailures = 0;
+
   await Promise.all(
     [...uniqueMap.values()].map(async (item) => {
+      if (recentlyFailed(item.ticker)) {
+        skippedRecentFailures += 1;
+        failedTickers.push(item.ticker);
+        return;
+      }
       if (item.assetType === 'cripto') {
         const q = await fetchCryptoQuote(item.ticker);
+        markResult(item.ticker, Boolean(q));
         if (q) {
           updatedQuotes[item.ticker] = { ...q, updatedAt: Date.now() };
           updatedCount += 1;
@@ -1408,6 +1446,7 @@ export async function refreshAllMarketData(investments = [], marketQuotes = {}, 
           return;
         }
         const q = await fetchEquityQuote(item.ticker, item.currency, updatedSettings);
+        markResult(item.ticker, Boolean(q));
         if (q) {
           updatedQuotes[item.ticker] = { ...q, updatedAt: Date.now() };
           updatedCount += 1;
@@ -1424,6 +1463,7 @@ export async function refreshAllMarketData(investments = [], marketQuotes = {}, 
     fxUpdated,
     updatedCount,
     skippedEquitiesNeedKey,
+    skippedRecentFailures,
     failedTickers,
   };
 }
@@ -1572,8 +1612,8 @@ async function fetchAssetHistoricalSeries(ticker, assetType, currency, marketSet
   if (!clean || assetType === 'renta_fija') return null;
 
   if (assetType === 'cripto') {
-    const coin = clean.replace(/-USD$|USDT$|USD$/, '');
-    if (coin === 'USDT' || coin === 'USDC') return null;
+    const coin = cryptoBaseSymbol(clean);
+    if (STABLECOINS.has(coin)) return null; // vale 1 USD: no necesita histórico
     try {
       const res = await fetch(
         `https://api.binance.com/api/v3/klines?symbol=${encodeURIComponent(coin)}USDT&interval=1d&limit=365`,
@@ -1700,7 +1740,12 @@ export async function runWithConcurrency(items, limit, worker) {
 /**
  * Actualiza el caché de precios diarios históricos (máx. 1 vez cada 6 h por ticker).
  */
-export async function refreshMarketHistory(investments = [], marketHistory = {}, marketSettings = {}) {
+// Último intento de descargar el histórico de cada ticker (también los que fallan):
+// sin esto, un histórico que falla se volvía a pedir en cada actualización (cada minuto).
+const historyAttemptAt = new Map();
+const HISTORY_RETRY_AFTER_FAIL_MS = 60 * 60 * 1000;
+
+export async function refreshMarketHistory(investments = [], marketHistory = {}, marketSettings = {}, { force = false } = {}) {
   const updated = { ...(marketHistory || {}) };
   const sixHours = 6 * 60 * 60 * 1000;
   const now = Date.now();
@@ -1729,8 +1774,14 @@ export async function refreshMarketHistory(investments = [], marketHistory = {},
       now - cached.updatedAt < sixHours &&
       cached.closes &&
       Object.keys(cached.closes).length > 3;
-    return !hasFreshCache;
+    if (hasFreshCache) return false;
+    // Un intento reciente (fallido, o un "cambio a BMV/SIC" que el proxy no pudo dar) no se repite enseguida
+    const lastAttempt = historyAttemptAt.get(item.ticker) || 0;
+    const retryAfter = shouldUpgradeToSic && cached?.closes ? sixHours : HISTORY_RETRY_AFTER_FAIL_MS;
+    if (!force && now - lastAttempt < retryAfter) return false;
+    return true;
   });
+  toFetch.forEach((item) => historyAttemptAt.set(item.ticker, now));
 
   // Descarga en paralelo con un máximo de HISTORY_CONCURRENCY a la vez (antes era uno por uno:
   // con 10 activos y respuestas lentas podía tardar más de un minuto).

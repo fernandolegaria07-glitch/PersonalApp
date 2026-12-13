@@ -417,10 +417,14 @@ export function sanitizeState(raw) {
       usdMxn: Number(rawSettings.usdMxn) > 0 ? Number(rawSettings.usdMxn) : 20.0,
       usdMxnUpdatedAt: rawSettings.usdMxnUpdatedAt || null,
       usdMxnSource: rawSettings.usdMxnSource || 'Referencia',
+      // Vacío por versiones antiguas → proxy de fábrica. Vacío porque lo quitaste en ⚡ API → sin proxy.
+      sicProxyDisabled: rawSettings.sicProxyDisabled === true,
       sicProxyUrl:
-        typeof rawSettings.sicProxyUrl === 'string' && rawSettings.sicProxyUrl.trim()
-          ? rawSettings.sicProxyUrl.trim()
-          : DEFAULT_SIC_PROXY_URL,
+        rawSettings.sicProxyDisabled === true
+          ? ''
+          : typeof rawSettings.sicProxyUrl === 'string' && rawSettings.sicProxyUrl.trim()
+            ? rawSettings.sicProxyUrl.trim()
+            : DEFAULT_SIC_PROXY_URL,
       finnhubKey: typeof rawSettings.finnhubKey === 'string' ? rawSettings.finnhubKey : '',
       twelveDataKey: typeof rawSettings.twelveDataKey === 'string' ? rawSettings.twelveDataKey : '',
     },
