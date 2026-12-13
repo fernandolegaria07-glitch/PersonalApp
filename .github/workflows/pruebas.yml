@@ -1,0 +1,37 @@
+# Corre todas las pruebas en cada Pull Request y en cada cambio a main.
+# En el PR aparece ✅ si todo pasó o ❌ si algo se rompió (antes de hacer el merge).
+name: Pruebas
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  pruebas:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - name: Instalar herramientas de prueba
+        run: npm ci
+      - name: Pruebas de cálculos
+        run: npm run test:unit
+      - name: Instalar navegadores de prueba (Safari/WebKit y Chromium)
+        run: npx playwright install --with-deps chromium webkit
+      - name: Pruebas de pantallas
+        run: npm run test:e2e
+      - name: Guardar evidencia si algo falló
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: resultados-pruebas
+          path: test-results/
+          retention-days: 7
