@@ -48,8 +48,12 @@ function otherAssetAccounts(appState, excludeId) {
     .sort((a, b) => String(a.code || '').localeCompare(String(b.code || ''), undefined, { numeric: true }));
 }
 
+function esc(str) {
+  return String(str ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+}
+
 function accOption(a, selectedId) {
-  return `<option value="${a.id}" ${a.id === selectedId ? 'selected' : ''}>${a.icon || ''} ${a.code ? `[${a.code}] ` : ''}${a.name}</option>`;
+  return `<option value="${esc(a.id)}" ${a.id === selectedId ? 'selected' : ''}>${esc(a.icon || '')} ${a.code ? `[${esc(a.code)}] ` : ''}${esc(a.name)}</option>`;
 }
 
 function transferTx({ id, date, amount, fromId, toId, concept, notes }) {
@@ -266,7 +270,7 @@ function openYieldAccountModal(ctx, existing) {
       <div class="sheet-handle"></div>
       <div class="sheet-header">
         <h2 class="sheet-title">${isEdit ? `Editar ${escapeHTML(existing.name)}` : '🌱 Nueva cuenta que rinde'}</h2>
-        <button class="sheet-close" id="close-modal" type="button">✕</button>
+        <button class="sheet-close" id="close-modal" type="button" aria-label="Cerrar">✕</button>
       </div>
 
       ${!isEdit ? `
@@ -481,7 +485,7 @@ function openYieldMoveModal(ctx, account, mode) {
     <div class="sheet-handle"></div>
     <div class="sheet-header">
       <h2 class="sheet-title">${isDeposit ? '⬇️ Depositar a' : '⬆️ Retirar de'} ${escapeHTML(account.name)}</h2>
-      <button class="sheet-close" id="close-modal" type="button">✕</button>
+      <button class="sheet-close" id="close-modal" type="button" aria-label="Cerrar">✕</button>
     </div>
     <form id="ymove-form">
       <div class="form-row">
@@ -545,7 +549,7 @@ function openYieldAdjustModal(ctx, account) {
     <div class="sheet-handle"></div>
     <div class="sheet-header">
       <h2 class="sheet-title">🎯 Ajustar ${escapeHTML(account.name)}</h2>
-      <button class="sheet-close" id="close-modal" type="button">✕</button>
+      <button class="sheet-close" id="close-modal" type="button" aria-label="Cerrar">✕</button>
     </div>
     <p class="fs-13 c-secondary m-0-0-12 lh-1_45">
       Abre tu app de ${escapeHTML(account.yieldConfig.provider || account.name)} y copia el saldo que te muestra.
@@ -626,7 +630,7 @@ function openYieldRatesModal(ctx, account) {
       <div class="sheet-handle"></div>
       <div class="sheet-header">
         <h2 class="sheet-title">📈 Tasas de ${escapeHTML(account.name)}</h2>
-        <button class="sheet-close" id="close-modal" type="button">✕</button>
+        <button class="sheet-close" id="close-modal" type="button" aria-label="Cerrar">✕</button>
       </div>
       <div class="list-stack mb-14">
         ${[...s.rates].reverse().map((r, i, arr) => {
@@ -908,7 +912,7 @@ function openOfferModal(ctx, existing) {
     <div class="sheet-handle"></div>
     <div class="sheet-header">
       <h2 class="sheet-title">${isEdit ? 'Editar oferta' : '⚖️ Oferta para comparar'}</h2>
-      <button class="sheet-close" id="close-modal" type="button">✕</button>
+      <button class="sheet-close" id="close-modal" type="button" aria-label="Cerrar">✕</button>
     </div>
     <p class="fs-12_5 c-secondary m-0-0-12 lh-1_45">
       Una app que todavía no usas. No crea cuentas ni movimientos: solo entra al comparador.

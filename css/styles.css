@@ -11,6 +11,12 @@
   --border: rgba(15, 23, 42, 0.09);
   --border-strong: rgba(15, 23, 42, 0.22);
   --accent: #0a84ff;
+  --on-accent: #ffffff;
+  --type-activo: #0060df;
+  --type-pasivo: #b45309;
+  --type-capital: #7c3aed;
+  --type-ingresos: #15803d;
+  --type-gastos: #b91c1c;
   --accent-soft: rgba(10, 132, 255, 0.12);
   --green: #16a34a;
   --green-soft: rgba(22, 163, 74, 0.13);
@@ -41,6 +47,12 @@
     --border: rgba(148, 163, 184, 0.14);
     --border-strong: rgba(148, 163, 184, 0.34);
     --accent: #38bdf8;
+    --on-accent: #04121f; /* blanco sobre #38bdf8 da 2.1:1; esto da ~9:1 */
+    --type-activo: #0a84ff;
+    --type-pasivo: #ff9f0a;
+    --type-capital: #af52de;
+    --type-ingresos: #30d158;
+    --type-gastos: #ff453a;
     --accent-soft: rgba(56, 189, 248, 0.15);
     --green: #34d399;
     --green-soft: rgba(52, 211, 153, 0.16);
@@ -66,6 +78,12 @@
   --border: rgba(148, 163, 184, 0.14);
   --border-strong: rgba(148, 163, 184, 0.34);
   --accent: #38bdf8;
+  --on-accent: #04121f;
+  --type-activo: #0a84ff;
+  --type-pasivo: #ff9f0a;
+  --type-capital: #af52de;
+  --type-ingresos: #30d158;
+  --type-gastos: #ff453a;
   --accent-soft: rgba(56, 189, 248, 0.15);
   --green: #34d399;
   --green-soft: rgba(52, 211, 153, 0.16);
@@ -395,7 +413,7 @@ button, input, select, textarea {
 
 .pill.active {
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   border-color: transparent;
 }
 
@@ -465,17 +483,19 @@ button, input, select, textarea {
    =================================================== */
 .t-grid {
   display: grid;
-  grid-template-columns: 1fr;
+  /* minmax(0, …): una columna "1fr" crece con el número más ancho y empuja la tarjeta fuera de la pantalla */
+  grid-template-columns: minmax(0, 1fr);
   gap: 14px;
 }
 
 @media (min-width: 640px) {
   .t-grid {
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
 .t-card {
+  min-width: 0;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -1052,7 +1072,7 @@ button, input, select, textarea {
 
 .btn-primary {
   background: var(--accent);
-  color: #ffffff;
+  color: var(--on-accent);
 }
 
 .btn-secondary {
@@ -1553,7 +1573,7 @@ button, input, select, textarea {
 
 .chart-day.is-today .chart-day-label {
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
 }
 
 .chart-day.is-peak .chart-day-amt {
@@ -2315,6 +2335,21 @@ button, input, select, textarea {
   cursor: pointer;
 }
 
+/* Área táctil más grande sin cambiar el dibujo: los enlaces y píldoras miden 20–23 px de alto
+   y Apple recomienda ~44. La zona invisible crece hacia arriba y abajo solo en pantallas táctiles. */
+@media (pointer: coarse) {
+  .link-btn,
+  .review-pill {
+    position: relative;
+  }
+  .link-btn::after,
+  .review-pill::after {
+    content: '';
+    position: absolute;
+    inset: -10px -4px;
+  }
+}
+
 .review-pill.pending {
   background: var(--amber-soft);
   color: var(--amber);
@@ -2974,7 +3009,9 @@ button, input, select, textarea {
 body.is-locked { overflow: hidden; }
 body.is-locked .app-shell,
 body.is-locked .tab-bar,
-body.is-locked .fab { visibility: hidden; }
+body.is-locked .fab,
+body.is-locked .modal-backdrop,
+body.is-locked .drawer-backdrop { visibility: hidden; }
 
 .lock-card {
   width: 100%;

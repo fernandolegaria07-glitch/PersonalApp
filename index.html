@@ -2,6 +2,9 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8" />
+  <!-- Solo se ejecuta código propio: un texto inyectado (p. ej. en un respaldo) no puede correr scripts.
+       connect-src https: porque la URL del proxy SIC la escribe el usuario. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https:; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>BalanceT · Contabilidad, Cuentas T, Inversiones y Tareas</title>
 

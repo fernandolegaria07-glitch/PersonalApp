@@ -1117,7 +1117,28 @@ export function exportActiveSQLiteBytes(state = null) {
 }
 
 /**
- * Copia de la base para respaldo SIN la configuración de seguridad del teléfono (PIN, intentos).
+ * Quita de una copia de la base lo que no debe salir del teléfono en un respaldo sin cifrar:
+ * la configuración de seguridad (PIN, intentos) y tus claves de API (Finnhub, Twelve Data).
+ */
+export function scrubBackupDatabase(db) {
+  db.run("DELETE FROM app_settings WHERE key = 'security'");
+  const res = db.exec("SELECT value_json FROM app_settings WHERE key = 'marketSettings'");
+  const raw = res[0]?.values?.[0]?.[0];
+  if (!raw) return;
+  let settings = null;
+  try {
+    settings = JSON.parse(raw);
+  } catch {
+    return;
+  }
+  if (!settings || typeof settings !== 'object') return;
+  db.run("UPDATE app_settings SET value_json = ? WHERE key = 'marketSettings'", [
+    JSON.stringify({ ...settings, finnhubKey: '', twelveDataKey: '' }),
+  ]);
+}
+
+/**
+ * Copia de la base para respaldo, sin seguridad ni claves (ver scrubBackupDatabase).
  * Se hace sobre una copia temporal para no tocar la base activa.
  */
 export async function exportBackupSQLiteBytes(state) {
@@ -1125,7 +1146,7 @@ export async function exportBackupSQLiteBytes(state) {
   const SQL = await getSqlModule();
   const copy = new SQL.Database(bytes);
   try {
-    copy.run("DELETE FROM app_settings WHERE key = 'security'");
+    scrubBackupDatabase(copy);
     return copy.export();
   } finally {
     copy.close();

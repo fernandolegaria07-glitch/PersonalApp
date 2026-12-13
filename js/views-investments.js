@@ -1765,7 +1765,7 @@ export function openGbmCashModal(initialMode = 'fondear') {
       <div class="sheet-handle"></div>
       <div class="sheet-header">
         <h2 class="sheet-title">💼 Efectivo en GBM+</h2>
-        <button class="sheet-close" id="close-modal" type="button">✕</button>
+        <button class="sheet-close" id="close-modal" type="button" aria-label="Cerrar">✕</button>
       </div>
 
       <div class="segmented mb-14">
@@ -1925,7 +1925,7 @@ export function openSellInvestmentModal(holding) {
     <div class="sheet-handle"></div>
     <div class="sheet-header">
       <h2 class="sheet-title">💸 Vender ${escapeHTML(holding.ticker)}</h2>
-      <button class="sheet-close" id="close-modal" type="button">✕</button>
+      <button class="sheet-close" id="close-modal" type="button" aria-label="Cerrar">✕</button>
     </div>
 
     <div class="fs-12_5 c-secondary m-0-0-12">
@@ -2177,7 +2177,7 @@ export function openPriceAlertModal(existingAlert = null, prefillHolding = null)
       <div class="sheet-handle"></div>
       <div class="sheet-header">
         <h2 class="sheet-title">${isEdit ? 'Editar alerta de precio' : '🔔 Nueva alerta de precio'}</h2>
-        <button class="sheet-close" id="close-modal" type="button">✕</button>
+        <button class="sheet-close" id="close-modal" type="button" aria-label="Cerrar">✕</button>
       </div>
 
       ${!isEdit && holdings.length > 0 ? `

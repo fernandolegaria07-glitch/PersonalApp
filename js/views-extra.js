@@ -34,6 +34,11 @@ import {
 } from './finance-modules.js';
 import { postYieldUntil } from './yield-accounts.js';
 
+/** "+$1.00" / "-$1.00", pero "$0.00" sin signo cuando no hay nada. */
+function signedCurrency(amount, sign) {
+  return Math.abs(Number(amount) || 0) < 0.005 ? formatCurrency(0) : `${sign}${formatCurrency(amount)}`;
+}
+
 function sortAccountsByCode(accounts) {
   return [...accounts].sort((a, b) =>
     String(a.code || '999').localeCompare(String(b.code || '999'), undefined, { numeric: true })
@@ -227,15 +232,15 @@ function renderCapturarSubView(container, ctx) {
             <div id="multi-lines-list">
               ${ui.capMultiLines.map((line, idx) => `
                 <div class="multi-line-row" data-mline="${idx}">
-                  <select class="select" data-ml-acc="${idx}">
+                  <select class="select" data-ml-acc="${idx}" aria-label="Cuenta">
                     ${accounts.map((a) => `<option value="${a.id}" ${a.id === line.accountId ? 'selected' : ''}>${escapeHTML(accLabel(a))}</option>`).join('')}
                   </select>
-                  <select class="select" data-ml-side="${idx}">
+                  <select class="select" data-ml-side="${idx}" aria-label="Cargo o abono">
                     <option value="debit" ${line.side === 'debit' ? 'selected' : ''}>Cargo</option>
                     <option value="credit" ${line.side === 'credit' ? 'selected' : ''}>Abono</option>
                   </select>
-                  <input class="input num" data-ml-amt="${idx}" type="number" inputmode="decimal" step="0.01" min="0.01" placeholder="0.00" value="${escapeHTML(line.amount)}" />
-                  <button class="mini-icon-btn danger op-35" data-ml-del="${idx}" type="button" title="Quitar" ${ui.capMultiLines.length <= 2 ? 'disabled' : ''}>✕</button>
+                  <input class="input num" data-ml-amt="${idx}" aria-label="Monto" type="number" inputmode="decimal" step="0.01" min="0.01" placeholder="0.00" value="${escapeHTML(line.amount)}" />
+                  <button class="mini-icon-btn danger op-35" data-ml-del="${idx}" type="button" title="Quitar" aria-label="Quitar cuenta" ${ui.capMultiLines.length <= 2 ? 'disabled' : ''}>✕</button>
                 </div>
               `).join('')}
             </div>
@@ -597,7 +602,7 @@ function openPostLiabilityPromptModal(ctx, tx, pasivoAcc, amount) {
     <div class="sheet-handle"></div>
     <div class="sheet-header">
       <h2 class="sheet-title">🔔 Abono a Pasivo detectado</h2>
-      <button class="sheet-close" id="close-modal" type="button">✕</button>
+      <button class="sheet-close" id="close-modal" type="button" aria-label="Cerrar">✕</button>
     </div>
     <p class="fs-13_5 c-secondary m-0-0-14 lh-1_45">
       Registraste un abono a <strong>${escapeHTML(pasivoAcc.icon + ' ' + pasivoAcc.name)}</strong> por <strong class="num">${formatCurrency(amount)}</strong> (${escapeHTML(tx.concept)}).<br>
@@ -631,7 +636,7 @@ export function openPresetsManagerModal(ctx) {
       <div class="sheet-handle"></div>
       <div class="sheet-header">
         <h2 class="sheet-title">⚡ Opciones predeterminadas</h2>
-        <button class="sheet-close" id="close-modal" type="button">✕</button>
+        <button class="sheet-close" id="close-modal" type="button" aria-label="Cerrar">✕</button>
       </div>
       <button id="btn-new-preset" class="btn btn-primary btn-sm w-full mb-12" type="button">+ Nueva opción predeterminada</button>
       ${appState.presets.length === 0 ? `
@@ -692,7 +697,7 @@ export function openPresetsManagerModal(ctx) {
         <div class="sheet-handle"></div>
         <div class="sheet-header">
           <h2 class="sheet-title">${isEdit ? 'Editar plantilla' : 'Nueva plantilla'}</h2>
-          <button class="sheet-close" id="btn-back-presets" type="button">←</button>
+          <button class="sheet-close" id="btn-back-presets" type="button" aria-label="Volver a la lista">←</button>
         </div>
         <form id="preset-form">
           <div class="form-group">
@@ -716,7 +721,7 @@ export function openPresetsManagerModal(ctx) {
                 <option value="debit" ${l.side === 'debit' ? 'selected' : ''}>Cargo</option>
                 <option value="credit" ${l.side === 'credit' ? 'selected' : ''}>Abono</option>
               </select>
-              <button class="mini-icon-btn danger op-35" data-pr-del="${idx}" type="button" ${lines.length <= 2 ? 'disabled' : ''}>✕</button>
+              <button class="mini-icon-btn danger op-35" data-pr-del="${idx}" type="button" aria-label="Quitar línea" ${lines.length <= 2 ? 'disabled' : ''}>✕</button>
             </div>
           `).join('')}
           <button class="btn btn-primary mt-8" type="submit">Guardar plantilla</button>
@@ -823,7 +828,7 @@ function renderRecurrentesSubView(container, ctx) {
         </div>
         <div class="hero-mini">
           <span>${incomeMonthly > 0 ? 'Ingresos rec. / mes' : 'Suma general (todas)'}</span>
-          <strong class="num">${incomeMonthly > 0 ? `+${formatCurrency(incomeMonthly)}` : formatCurrency(allActiveMonthly)}</strong>
+          <strong class="num">${incomeMonthly > 0 ? `${signedCurrency(incomeMonthly, '+')}` : formatCurrency(allActiveMonthly)}</strong>
         </div>
       </div>
     </section>
@@ -913,7 +918,7 @@ function openRecurringModal(ctx, existing) {
     <div class="sheet-handle"></div>
     <div class="sheet-header">
       <h2 class="sheet-title">${isEdit ? 'Editar regla recurrente' : 'Nueva regla recurrente'}</h2>
-      <button class="sheet-close" id="close-modal" type="button">✕</button>
+      <button class="sheet-close" id="close-modal" type="button" aria-label="Cerrar">✕</button>
     </div>
     <form id="rec-form">
       <div class="form-group">
@@ -1008,7 +1013,7 @@ export function renderPresupuestosView(ctx) {
 
   els.main.innerHTML = `
     <div class="search-bar">
-      <input id="budget-month-picker" class="input maxw-55p" type="month" value="${monthISO}" />
+      <input id="budget-month-picker" aria-label="Mes del presupuesto" class="input maxw-55p" type="month" value="${monthISO}" />
       <button id="btn-new-budget" class="btn btn-primary btn-sm flex-1" type="button">+ Límite mensual</button>
     </div>
 
@@ -1107,7 +1112,7 @@ function openBudgetModal(ctx, existing, expenseAccounts) {
     <div class="sheet-handle"></div>
     <div class="sheet-header">
       <h2 class="sheet-title">${isEdit ? 'Editar presupuesto' : 'Nuevo límite mensual'}</h2>
-      <button class="sheet-close" id="close-modal" type="button">✕</button>
+      <button class="sheet-close" id="close-modal" type="button" aria-label="Cerrar">✕</button>
     </div>
     <form id="budget-form">
       <div class="form-group">
@@ -1310,7 +1315,7 @@ function openPlanScheduleModal(ctx, plan) {
     <div class="sheet-handle"></div>
     <div class="sheet-header">
       <h2 class="sheet-title">Tabla · ${escapeHTML(plan.name)}</h2>
-      <button class="sheet-close" id="close-modal" type="button">✕</button>
+      <button class="sheet-close" id="close-modal" type="button" aria-label="Cerrar">✕</button>
     </div>
     <div class="kpi-grid mb-12">
       <div class="kpi-card"><div class="kpi-title">Capital</div><div class="kpi-value num fs-16">${formatCurrency(sched.totalPrincipal)}</div></div>
@@ -1385,7 +1390,7 @@ function openAmortizationPlanModal(ctx, existing) {
       <div class="sheet-handle"></div>
       <div class="sheet-header">
         <h2 class="sheet-title">${isEdit ? 'Editar plan' : 'Nuevo plan de amortización'}</h2>
-        <button class="sheet-close" id="close-modal" type="button">✕</button>
+        <button class="sheet-close" id="close-modal" type="button" aria-label="Cerrar">✕</button>
       </div>
 
       <form id="plan-form">
@@ -1788,7 +1793,7 @@ function renderEstadoResultadosHTML(container, ctx) {
   const months = [...new Set([getCurrentMonthISO(), ...appState.transactions.map((t) => (t.date || '').slice(0, 7)).filter((m) => m.length === 7)])].sort().reverse();
 
   container.innerHTML = `
-    <select id="er-month-select" class="select">
+    <select id="er-month-select" aria-label="Mes del estado de resultados" class="select">
       <option value="all" ${monthFilter === 'all' ? 'selected' : ''}>Todo el periodo activo</option>
       ${months.map((m) => `<option value="${m}" ${monthFilter === m ? 'selected' : ''}>${escapeHTML(ctx.formatMonthLabel(m))}</option>`).join('')}
     </select>
@@ -1800,8 +1805,8 @@ function renderEstadoResultadosHTML(container, ctx) {
       </div>
       <div class="report-hero-amount num">${er.netResult >= 0 ? '+' : ''}${formatCurrency(er.netResult)}</div>
       <div class="hero-grid">
-        <div class="hero-mini"><span>Ingresos (4xx)</span><strong class="num">+${formatCurrency(er.totalIncome)}</strong></div>
-        <div class="hero-mini"><span>Gastos (5xx)</span><strong class="num">-${formatCurrency(er.totalExpenses)}</strong></div>
+        <div class="hero-mini"><span>Ingresos (4xx)</span><strong class="num">${signedCurrency(er.totalIncome, '+')}</strong></div>
+        <div class="hero-mini"><span>Gastos (5xx)</span><strong class="num">${signedCurrency(er.totalExpenses, '-')}</strong></div>
       </div>
     </section>
 
@@ -1810,10 +1815,10 @@ function renderEstadoResultadosHTML(container, ctx) {
       ${er.incomes.length === 0 ? '<div class="fs-13 c-secondary">Sin ingresos en este periodo.</div>' : er.incomes.map((i) => `
         <div class="statement-row">
           <span><span class="code-pill">${escapeHTML(i.account.code || '4xx')}</span> ${i.account.icon} ${escapeHTML(i.account.name)}</span>
-          <strong class="num text-green">+${formatCurrency(i.balance)}</strong>
+          <strong class="num text-green">${signedCurrency(i.balance, '+')}</strong>
         </div>
       `).join('')}
-      <div class="statement-total"><span>Total Ingresos</span><span class="num text-green">+${formatCurrency(er.totalIncome)}</span></div>
+      <div class="statement-total"><span>Total Ingresos</span><span class="num text-green">${signedCurrency(er.totalIncome, '+')}</span></div>
     </section>
 
     <section class="statement-section">
@@ -1821,10 +1826,10 @@ function renderEstadoResultadosHTML(container, ctx) {
       ${er.expenses.length === 0 ? '<div class="fs-13 c-secondary">Sin gastos en este periodo.</div>' : er.expenses.map((e) => `
         <div class="statement-row">
           <span><span class="code-pill">${escapeHTML(e.account.code || '5xx')}</span> ${e.account.icon} ${escapeHTML(e.account.name)}</span>
-          <strong class="num text-red">-${formatCurrency(e.balance)}</strong>
+          <strong class="num text-red">${signedCurrency(e.balance, '-')}</strong>
         </div>
       `).join('')}
-      <div class="statement-total"><span>Total Gastos</span><span class="num text-red">-${formatCurrency(er.totalExpenses)}</span></div>
+      <div class="statement-total"><span>Total Gastos</span><span class="num text-red">${signedCurrency(er.totalExpenses, '-')}</span></div>
     </section>
   `;
 
@@ -2038,11 +2043,11 @@ export function renderProyeccionView(ctx) {
       <div class="hero-grid">
         <div class="hero-mini">
           <span>Entradas del mes</span>
-          <strong class="num">+${formatCurrency(cal.totalInflows)}</strong>
+          <strong class="num">${signedCurrency(cal.totalInflows, '+')}</strong>
         </div>
         <div class="hero-mini">
           <span>Salidas del mes</span>
-          <strong class="num">-${formatCurrency(cal.totalOutflows)}</strong>
+          <strong class="num">${signedCurrency(cal.totalOutflows, '-')}</strong>
         </div>
       </div>
       <div class="proj-status-pill">
@@ -2303,7 +2308,7 @@ function openCustomStartBalanceModal(ctx, currentOpening, realLiquidBalance) {
     <div class="sheet-handle"></div>
     <div class="sheet-header">
       <h2 class="sheet-title">⚙️ Saldo inicial del mes</h2>
-      <button class="sheet-close" id="close-modal" type="button">✕</button>
+      <button class="sheet-close" id="close-modal" type="button" aria-label="Cerrar">✕</button>
     </div>
     <p class="fs-13 c-secondary m-0-0-12 lh-1_45">
       Por defecto, BalanceT calcula tu saldo inicial con tu dinero líquido real (Efectivo y Bancos, sin contar GBM+). Tu saldo líquido real hoy es <strong class="num">${formatCurrency(realLiquidBalance)}</strong>.<br><br>
@@ -2354,7 +2359,7 @@ export function openCashflowItemModal(ctx, existing = null, defaultDate = null, 
       <div class="sheet-handle"></div>
       <div class="sheet-header">
         <h2 class="sheet-title">${isEdit ? 'Editar proyección' : 'Proyectar movimiento'}</h2>
-        <button class="sheet-close" id="close-modal" type="button">✕</button>
+        <button class="sheet-close" id="close-modal" type="button" aria-label="Cerrar">✕</button>
       </div>
 
       <div class="segmented mb-14">

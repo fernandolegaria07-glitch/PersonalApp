@@ -28,13 +28,36 @@ function ensureOverlay() {
   return overlay;
 }
 
+/**
+ * Todo lo que está detrás del bloqueo (modales y menú incluidos, que viven fuera de .app-shell)
+ * queda inerte: sin foco, sin Tab y fuera del lector de pantalla.
+ */
+function setBackgroundInert(on) {
+  for (const child of document.body.children) {
+    if (child === overlay) continue;
+    if (on && !child.inert) {
+      child.inert = true;
+      child.dataset.lockInert = '1';
+    } else if (!on && child.dataset.lockInert) {
+      child.inert = false;
+      delete child.dataset.lockInert;
+    }
+  }
+}
+
+function setLocked() {
+  document.body.classList.add('is-locked');
+  setBackgroundInert(true);
+  if (overlay?.contains(document.activeElement) === false) document.activeElement?.blur?.();
+}
+
 /** Tapa la pantalla (sin teclado): se usa al salir de la app. */
 function showCover() {
   const el = ensureOverlay();
   if (!el.classList.contains('hidden')) return;
   el.innerHTML = `<div class="lock-brand">🔒 BalanceT</div>`;
   el.classList.remove('hidden');
-  document.body.classList.add('is-locked');
+  setLocked();
 }
 
 function hideOverlay() {
@@ -42,6 +65,7 @@ function hideOverlay() {
   overlay.classList.add('hidden');
   overlay.innerHTML = '';
   document.body.classList.remove('is-locked');
+  setBackgroundInert(false);
 }
 
 function isLocked() {
@@ -52,7 +76,7 @@ function renderPinPad() {
   const el = ensureOverlay();
   el.dataset.mode = 'pin';
   el.classList.remove('hidden');
-  document.body.classList.add('is-locked');
+  setLocked();
   let entered = '';
   let busy = false;
   let timer = null;
@@ -142,7 +166,7 @@ function renderPinPad() {
           y después restaurar tu último respaldo (en Ajustes → Restaurar).
         </p>
         <p class="lock-text">Si no tienes respaldo, perderás tus datos. Para confirmar escribe <strong>BORRAR</strong>.</p>
-        <input id="lock-wipe-input" class="input" type="text" autocomplete="off" autocapitalize="characters" placeholder="BORRAR" />
+        <input id="lock-wipe-input" aria-label="Escribe BORRAR para confirmar" class="input" type="text" autocomplete="off" autocapitalize="characters" placeholder="BORRAR" />
         <div class="btn-row mt-12">
           <button id="lock-wipe-cancel" class="btn btn-secondary flex-1" type="button">Volver</button>
           <button id="lock-wipe-ok" class="btn btn-danger flex-1" type="button" disabled>Borrar datos</button>
