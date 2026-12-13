@@ -3,3 +3,8 @@ Thumbs.db
 
 # Carpetas de trabajo locales de Claude Code (no son parte de la app)
 .claude/
+
+# Herramientas de prueba (se instalan con npm install)
+node_modules/
+test-results/
+playwright-report/

@@ -1,0 +1,16 @@
+{
+  "name": "balancet",
+  "private": true,
+  "description": "BalanceT: finanzas personales con partida doble (PWA). Este archivo solo lista las herramientas de prueba; la app no necesita instalar nada.",
+  "type": "module",
+  "scripts": {
+    "test": "npm run test:unit && npm run test:e2e",
+    "test:unit": "node --test \"tests/*.test.mjs\"",
+    "test:e2e": "playwright test",
+    "test:e2e:iphone": "playwright test --project=iphone-webkit",
+    "test:e2e:ver": "playwright test --headed --project=movil-chromium --workers=1"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.0"
+  }
+}

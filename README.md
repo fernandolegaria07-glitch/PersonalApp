@@ -25,3 +25,21 @@ Luego abre `http://localhost:8080` en tu navegador (o desde tu iPhone en la mism
 2. Abre la URL `https://...` en **Safari** desde tu iPhone.
 3. Toca el botón **Compartir** (cuadro con flecha hacia arriba) → **Agregar a inicio**.
 4. ¡Listo! Quedará con su ícono en tu pantalla de inicio, se abrirá en pantalla completa como app nativa, funcionará sin internet y nunca caducará.
+
+## Pruebas
+
+La app no necesita instalar nada para funcionar; esto es solo para revisar que nada se rompa.
+
+```bash
+npm install                         # una sola vez: instala Playwright
+npx playwright install chromium webkit   # una sola vez: navegadores de prueba
+npm test                            # cálculos + pantallas
+npm run test:unit                   # solo cálculos (rápido, no necesita npm install)
+npm run test:e2e:iphone             # solo pantallas, con el motor de Safari (iPhone)
+npm run test:e2e:ver                # ver las pruebas de pantallas en vivo
+```
+
+- **Cálculos** (`tests/*.test.mjs`): contabilidad, rendimientos, comparador, metas, ISR y seguridad.
+- **Pantallas** (`tests/e2e/`): abren la app en un iPhone (WebKit) y un Android (Chromium) simulados, sin internet, y recorren las secciones, capturas, Inversiones (compra, venta e ISR), Rendimientos, ISR, Metas, PIN, respaldos y uso sin conexión. Fallan si aparece cualquier error de JavaScript.
+- En GitHub, cada Pull Request corre todo solo (`.github/workflows/pruebas.yml`) y muestra ✅ o ❌ antes del merge.
+
