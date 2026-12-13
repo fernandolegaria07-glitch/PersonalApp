@@ -31,6 +31,7 @@ import {
   EncryptedBackupError,
   onSaveStatus,
   clearStrandedLocalChanges,
+  cleanIcon,
 } from './storage.js';
 import { initLockScreen, lockNow } from './lock-screen.js';
 import {
@@ -271,7 +272,7 @@ async function init() {
   if (generatedRec > 0) {
     setTimeout(() => showToast(`🔁 ${generatedRec} asiento(s) recurrente(s) generado(s)`), 500);
   } else if (yieldRes.count > 0) {
-    setTimeout(() => showToast(`🌱 Rendimientos registrados: +${formatCurrency(yieldRes.total)}`), 500);
+    setTimeout(() => showToast(`🌱 Rendimientos registrados: ${signedCurrency(yieldRes.total, '+')}`), 500);
   } else if (boot.migrated) {
     setTimeout(() => showToast('🗄️ Datos migrados automáticamente a SQLite local'), 450);
   }
@@ -291,12 +292,38 @@ async function init() {
 
 function registerServiceWorker() {
   if ('serviceWorker' in navigator) {
+    // Primera visita: la página ya viene de la red, no hace falta recargarla cuando el SW toma el control
+    const hadController = Boolean(navigator.serviceWorker.controller);
     let refreshing = false;
-    navigator.serviceWorker.addEventListener('controllerchange', async () => {
-      if (refreshing) return;
-      refreshing = true;
+    let retryTimer = null;
+
+    const isUserMidEdit = () => {
+      if (!els.modalBackdrop.classList.contains('hidden')) return true;
+      const a = document.activeElement;
+      return Boolean(a?.matches?.('input, textarea, select') && !a.closest('#lock-screen'));
+    };
+
+    // Versión nueva: recarga, pero no a media captura. Espera a que cierres el modal o salgas de la app.
+    const reloadWhenIdle = async () => {
+      retryTimer = null;
+      if (document.visibilityState === 'visible' && isUserMidEdit()) {
+        retryTimer = setTimeout(reloadWhenIdle, 1500);
+        return;
+      }
       await flushPendingSave().catch(() => {});
       window.location.reload();
+    };
+
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController || refreshing) return;
+      refreshing = true;
+      reloadWhenIdle();
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (refreshing && retryTimer && document.visibilityState === 'hidden') {
+        clearTimeout(retryTimer);
+        reloadWhenIdle();
+      }
     });
 
     window.addEventListener('load', () => {
@@ -402,6 +429,11 @@ function showToast(msg) {
   }, 2400);
 }
 
+/** "+$1.00" / "-$1.00", pero "$0.00" sin signo cuando no hay nada. */
+function signedCurrency(amount, sign) {
+  return Math.abs(Number(amount) || 0) < 0.005 ? formatCurrency(0) : `${sign}${formatCurrency(amount)}`;
+}
+
 function escapeHTML(str) {
   return String(str ?? '')
     .replaceAll('&', '&amp;')
@@ -459,7 +491,7 @@ function navigateToTab(tab) {
     const yieldRes = processYieldAccounts(appState, getTodayISO());
     if (yieldRes.count > 0) {
       saveState(appState);
-      showToast(`🌱 Rendimientos registrados: +${formatCurrency(yieldRes.total)}`);
+      showToast(`🌱 Rendimientos registrados: ${signedCurrency(yieldRes.total, '+')}`);
     }
   }
   render();
@@ -681,6 +713,9 @@ function bindGlobalEvents() {
   });
 
   document.addEventListener('keydown', (e) => {
+    // Con la pantalla de PIN puesta, el teclado no debe tocar nada de lo que hay detrás
+    if (document.body.classList.contains('is-locked')) return;
+    trapModalTab(e);
     if (e.key === 'Escape') {
       if (!els.modalBackdrop.classList.contains('hidden')) closeModal();
       else if (els.drawerBackdrop && !els.drawerBackdrop.classList.contains('hidden')) closeDrawer();
@@ -749,7 +784,7 @@ function openRestoreConfirmModal(parsed) {
     <div class="sheet-handle"></div>
     <div class="sheet-header">
       <h2 class="sheet-title">⚠️ Confirmar restauración</h2>
-      <button class="sheet-close" id="close-modal" type="button">✕</button>
+      <button class="sheet-close" id="close-modal" type="button" aria-label="Cerrar">✕</button>
     </div>
     <p class="fs-13_5 c-secondary m-0-0-12 lh-1_45">
       Al restaurar este respaldo <strong>se reemplazarán todos tus datos actuales</strong> por el contenido del archivo:
@@ -771,8 +806,16 @@ function openRestoreConfirmModal(parsed) {
   document.getElementById('btn-confirm-restore').addEventListener('click', () => {
     // El PIN y la configuración de bloqueo son de este teléfono: no vienen en el respaldo
     const deviceSecurity = appState.security;
+    const deviceKeys = {
+      finnhubKey: appState.marketSettings?.finnhubKey || '',
+      twelveDataKey: appState.marketSettings?.twelveDataKey || '',
+    };
     Object.assign(appState, parsed.state);
     appState.security = deviceSecurity;
+    // Los respaldos sin cifrar no traen las claves de API: si vienen vacías, se quedan las de este teléfono
+    for (const [field, value] of Object.entries(deviceKeys)) {
+      if (value && !appState.marketSettings[field]) appState.marketSettings[field] = value;
+    }
     applyTheme();
     closeModal();
     persistAndRender('Respaldo completo y alertas restaurados');
@@ -1047,11 +1090,11 @@ function renderResumen() {
     <section class="kpi-grid">
       <div class="kpi-card">
         <div class="kpi-title">Ingresos (${formatMonthLabel(currentMonth).split(' ')[0]})</div>
-        <div class="kpi-value num text-green">+${formatCurrency(summary.monthIncome)}</div>
+        <div class="kpi-value num text-green">${signedCurrency(summary.monthIncome, '+')}</div>
       </div>
       <div class="kpi-card">
         <div class="kpi-title">Gastos (${formatMonthLabel(currentMonth).split(' ')[0]})</div>
-        <div class="kpi-value num text-red">-${formatCurrency(summary.monthExpenses)}</div>
+        <div class="kpi-value num text-red">${signedCurrency(summary.monthExpenses, '-')}</div>
       </div>
     </section>
 
@@ -1573,7 +1616,7 @@ function renderMovimientos(targetEl = els.main) {
     </div>
 
     <div class="search-bar">
-      <input id="mov-search" class="input" type="search" placeholder="Buscar concepto o cuenta..." value="${escapeHTML(ui.movSearch)}" />
+      <input id="mov-search" aria-label="Buscar en el libro diario" class="input" type="search" placeholder="Buscar concepto o cuenta..." value="${escapeHTML(ui.movSearch)}" />
       <select id="mov-month" class="select w-auto maxw-45p" aria-label="Mes">
         <option value="all" ${ui.movMonthFilter === 'all' ? 'selected' : ''}>Todos</option>
         ${months.map((m) => `<option value="${m}" ${ui.movMonthFilter === m ? 'selected' : ''}>${formatMonthLabel(m)}</option>`).join('')}
@@ -1757,7 +1800,7 @@ function buildWeeklyReportPlainText(report) {
     `📊 REPORTE SEMANAL · BalanceT`,
     `Semana: ${range}`,
     ``,
-    `• Ingresos: +${formatCurrency(report.current.income)}`,
+    `• Ingresos: ${signedCurrency(report.current.income, '+')}`,
     `• Gastos: -${formatCurrency(report.current.expenses)}`,
     `• Balance neto: ${report.current.net >= 0 ? '+' : ''}${formatCurrency(report.current.net)}`,
     `• Promedio diario de gasto: ${formatCurrency(report.avgDailyExpense)}`,
@@ -1838,11 +1881,11 @@ function renderReporte(targetEl = els.main) {
       <div class="hero-grid">
         <div class="hero-mini">
           <span>Ingresos semana</span>
-          <strong class="num">+${formatCurrency(report.current.income)}</strong>
+          <strong class="num">${signedCurrency(report.current.income, '+')}</strong>
         </div>
         <div class="hero-mini">
           <span>Gastos semana</span>
-          <strong class="num">-${formatCurrency(report.current.expenses)}</strong>
+          <strong class="num">${signedCurrency(report.current.expenses, '-')}</strong>
         </div>
       </div>
     </section>
@@ -1975,7 +2018,7 @@ function renderReporte(targetEl = els.main) {
       <section class="card">
         <div class="section-head">
           <h2 class="section-title">Ingresos por origen</h2>
-          <span class="num fs-13 fw-750 c-green">+${formatCurrency(report.current.income)}</span>
+          <span class="num fs-13 fw-750 c-green">${signedCurrency(report.current.income, '+')}</span>
         </div>
         <div class="breakdown-list">
           ${report.incomeCategories.map((inc) => `
@@ -2188,7 +2231,7 @@ function renderTaskRowHTML(task, today) {
       <button class="task-check ${task.completed ? 'checked' : ''}" data-toggle-task="${task.id}" type="button" aria-label="Marcar tarea">
         ${task.completed ? '✓' : ''}
       </button>
-      <div class="task-body" data-edit-task="${task.id}">
+      <div class="task-body" data-edit-task="${task.id}" role="button" tabindex="0">
         <div class="task-title">${escapeHTML(task.title)}</div>
         ${task.notes ? `<div class="task-notes">${escapeHTML(task.notes)}</div>` : ''}
         <div class="task-tags">
@@ -2216,9 +2259,16 @@ function bindTaskRowEvents() {
   });
 
   els.main.querySelectorAll('[data-edit-task]').forEach((el) => {
-    el.addEventListener('click', () => {
+    const open = () => {
       const task = appState.tasks.find((t) => t.id === el.dataset.editTask);
       if (task) openTaskModal(task);
+    };
+    el.addEventListener('click', open);
+    el.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        open();
+      }
     });
   });
 }
@@ -2610,7 +2660,7 @@ function openTransactionModal(existingTx = null, defaultKind = 'gasto', prefill 
             <div class="sheet-handle"></div>
             <div class="sheet-header">
               <h2 class="sheet-title">🔔 Abono a Pasivo</h2>
-              <button class="sheet-close" id="close-modal" type="button">✕</button>
+              <button class="sheet-close" id="close-modal" type="button" aria-label="Cerrar">✕</button>
             </div>
             <p class="fs-13_5 c-secondary m-0-0-14">
               Abonaste <strong class="num">${formatCurrency(first.amount)}</strong> a <strong>${escapeHTML(first.account.name)}</strong>. ¿Programar recordatorio de pago?
@@ -2674,7 +2724,7 @@ function openAccountEditorModal(existingAcc = null) {
     <div class="sheet-handle"></div>
     <div class="sheet-header">
       <h2 class="sheet-title">${isEdit ? 'Editar cuenta contable' : 'Nueva cuenta contable'}</h2>
-      <button class="sheet-close" id="close-modal" type="button">✕</button>
+      <button class="sheet-close" id="close-modal" type="button" aria-label="Cerrar">✕</button>
     </div>
     <form id="acc-edit-form">
       <div class="form-row">
@@ -2758,7 +2808,7 @@ function handleDeleteAccountWithIntegrity(accountId) {
     <div class="sheet-handle"></div>
     <div class="sheet-header">
       <h2 class="sheet-title">⚠️ Cuenta vinculada a plantillas</h2>
-      <button class="sheet-close" id="close-modal" type="button">✕</button>
+      <button class="sheet-close" id="close-modal" type="button" aria-label="Cerrar">✕</button>
     </div>
     <p class="fs-13_5 c-secondary m-0-0-12 lh-1_45">
       La cuenta saldada <strong>${escapeHTML(check.account?.name || '')}</strong> está usada en
@@ -2822,7 +2872,7 @@ function openAlertModal(existing = null, prefill = null) {
     <div class="sheet-handle"></div>
     <div class="sheet-header">
       <h2 class="sheet-title">${isEdit ? 'Editar alerta' : '🔔 Programar alerta de Pasivo'}</h2>
-      <button class="sheet-close" id="close-modal" type="button">✕</button>
+      <button class="sheet-close" id="close-modal" type="button" aria-label="Cerrar">✕</button>
     </div>
     <form id="alert-form">
       <div class="form-row">
@@ -3260,7 +3310,7 @@ function renderSettingsContent() {
     e.preventDefault();
     const name = document.getElementById('acc-name').value.trim();
     const type = document.getElementById('acc-type').value;
-    const icon = document.getElementById('acc-icon').value.trim() || '🏷️';
+    const icon = cleanIcon(document.getElementById('acc-icon').value, '🏷️');
     if (!name) return;
 
     appState.accounts.push({
@@ -3309,14 +3359,68 @@ function loadDemoData() {
   persistAndRender('Datos de ejemplo cargados');
 }
 
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+let modalReturnFocus = null;
+
+function isModalOpen() {
+  return !els.modalBackdrop.classList.contains('hidden');
+}
+
+/** Lleva el foco al modal y le da nombre accesible. Va diferido: muchos llamadores llenan el modal después de abrirlo. */
+function focusModal() {
+  if (!isModalOpen()) return;
+  const sheet = els.modalSheet;
+  const title = sheet.querySelector('.sheet-title, h2');
+  if (title) {
+    if (!title.id) title.id = 'modal-title';
+    els.modalBackdrop.setAttribute('aria-labelledby', title.id);
+  } else {
+    els.modalBackdrop.removeAttribute('aria-labelledby');
+  }
+  if (sheet.contains(document.activeElement)) return;
+  const auto = sheet.querySelector('[autofocus]');
+  if (auto) {
+    auto.focus();
+    return;
+  }
+  // La hoja y no el primer campo: en iPhone enfocar un campo abre el teclado sin que lo pidas
+  sheet.setAttribute('tabindex', '-1');
+  sheet.focus({ preventScroll: true });
+}
+
+/** Tab y Shift+Tab dan la vuelta dentro del modal en lugar de irse a la pantalla de atrás. */
+function trapModalTab(e) {
+  if (e.key !== 'Tab' || !isModalOpen()) return;
+  const items = [...els.modalSheet.querySelectorAll(FOCUSABLE)].filter((el) => el.offsetParent !== null);
+  if (items.length === 0) {
+    e.preventDefault();
+    return;
+  }
+  // Se mueve a mano siempre: Safari se salta los botones con Tab y podría salirse del modal
+  e.preventDefault();
+  const idx = items.indexOf(document.activeElement);
+  let next;
+  if (idx === -1) next = e.shiftKey ? items.length - 1 : 0;
+  else next = (idx + (e.shiftKey ? -1 : 1) + items.length) % items.length;
+  items[next].focus();
+}
+
 function openModal() {
+  if (!isModalOpen()) {
+    const active = document.activeElement;
+    modalReturnFocus = active && active !== document.body ? active : null;
+  }
   els.modalBackdrop.classList.remove('hidden');
   document.body.style.overflow = 'hidden';
+  setTimeout(focusModal, 0);
 }
 
 function closeModal() {
   els.modalBackdrop.classList.add('hidden');
   document.body.style.overflow = '';
+  const back = modalReturnFocus;
+  modalReturnFocus = null;
+  if (back && back.isConnected && typeof back.focus === 'function') back.focus({ preventScroll: true });
 }
 
 init();

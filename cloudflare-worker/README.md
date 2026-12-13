@@ -10,6 +10,12 @@ Este Worker de Cloudflare te permite obtener **precios reales en MXN de la Bolsa
 5. Copia tu URL (ej. `https://balancet-sic.tu-usuario.workers.dev`).
 6. En BalanceT ve a **Inversiones → ⚡ API**, pega esa URL en **Proxy SIC México / BMV** y guarda.
 
+## Quién puede usarlo
+El Worker solo responde a la app publicada en `https://fernandolegaria07-glitch.github.io` (y a `localhost` para pruebas), así otros sitios no gastan tu cuota gratuita.
+Si abres la app desde otro dominio (por ejemplo Vercel), en Cloudflare ve a tu Worker → **Settings → Variables** y agrega
+`ALLOWED_ORIGINS` con tus dominios separados por comas, por ejemplo `https://mi-app.vercel.app,https://fernandolegaria07-glitch.github.io`.
+Abrir las URLs de prueba directo en el navegador sigue funcionando.
+
 ## Pruebas rápidas en el navegador
 - `https://tu-worker.workers.dev/quote?symbol=VOO.MX`
 - `https://tu-worker.workers.dev/quote?symbol=NVDA.MX`

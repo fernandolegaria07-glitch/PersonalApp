@@ -8,20 +8,45 @@
  *   GET /quote?symbol=VOO.MX       -> Precio actual e intradía en MXN
  *   GET /history?symbol=VOO.MX     -> Cierres diarios del último año en MXN
  *   GET /fx                        -> Tipo de cambio spot USD/MXN (MXN=X)
+ *
+ * Solo responde a páginas de los orígenes permitidos, para que otro sitio no gaste tu cuota gratuita.
+ * Para usar otro dominio (p. ej. Vercel), define la variable ALLOWED_ORIGINS en Cloudflare
+ * con los orígenes separados por comas: https://mi-app.vercel.app,https://otro.dominio
  */
 
-const CORS_HEADERS = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type',
-  'Content-Type': 'application/json; charset=utf-8',
-};
+const DEFAULT_ALLOWED_ORIGINS = ['https://fernandolegaria07-glitch.github.io'];
+// Pruebas locales en cualquier puerto
+const LOCAL_ORIGIN = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
+const HISTORY_RANGES = new Set(['1mo', '3mo', '6mo', 'ytd', '1y', '2y', '5y']);
 
-function jsonResponse(payload, status = 200, cacheSeconds = 60) {
+function allowedOrigins(env) {
+  const custom = String(env?.ALLOWED_ORIGINS || '')
+    .split(',')
+    .map((o) => o.trim().replace(/\/+$/, ''))
+    .filter(Boolean);
+  return custom.length > 0 ? custom : DEFAULT_ALLOWED_ORIGINS;
+}
+
+/** null = sin encabezado Origin (curl, navegador directo): se permite, no es una página ajena. */
+function isOriginAllowed(origin, env) {
+  if (!origin) return true;
+  return LOCAL_ORIGIN.test(origin) || allowedOrigins(env).includes(origin);
+}
+
+function corsHeaders(origin) {
+  return {
+    ...(origin ? { 'Access-Control-Allow-Origin': origin, Vary: 'Origin' } : {}),
+    'Access-Control-Allow-Methods': 'GET, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type',
+    'Content-Type': 'application/json; charset=utf-8',
+  };
+}
+
+function jsonResponse(payload, status = 200, cacheSeconds = 60, origin = null) {
   return new Response(JSON.stringify(payload), {
     status,
     headers: {
-      ...CORS_HEADERS,
+      ...corsHeaders(origin),
       'Cache-Control': `public, max-age=${cacheSeconds}`,
     },
   });
@@ -52,9 +77,18 @@ async function fetchYahooChart(symbol, range = '5d', interval = '1d') {
 }
 
 export default {
-  async fetch(request) {
+  async fetch(request, env) {
+    const origin = request.headers.get('Origin');
+    if (!isOriginAllowed(origin, env)) {
+      return new Response(JSON.stringify({ error: 'Origen no permitido' }), {
+        status: 403,
+        headers: { 'Content-Type': 'application/json; charset=utf-8', Vary: 'Origin' },
+      });
+    }
+    const send = (payload, status, cacheSeconds) => jsonResponse(payload, status, cacheSeconds, origin);
+
     if (request.method === 'OPTIONS') {
-      return new Response(null, { status: 204, headers: CORS_HEADERS });
+      return new Response(null, { status: 204, headers: corsHeaders(origin) });
     }
 
     const url = new URL(request.url);
@@ -62,14 +96,14 @@ export default {
 
     try {
       if (path === '/' || path === '/health') {
-        return jsonResponse({ ok: true, service: 'BalanceT SIC México Proxy (BMV)' }, 200, 300);
+        return send({ ok: true, service: 'BalanceT SIC México Proxy (BMV)' }, 200, 300);
       }
 
       if (path === '/fx') {
         const result = await fetchYahooChart('MXN=X', '5d', '1d');
         const price = Number(result.meta?.regularMarketPrice);
-        if (!(price > 0)) return jsonResponse({ error: 'Sin tipo de cambio' }, 502, 10);
-        return jsonResponse({
+        if (!(price > 0)) return send({ error: 'Sin tipo de cambio' }, 502, 10);
+        return send({
           symbol: 'MXN=X',
           rate: Math.round(price * 10000) / 10000,
           updatedAt: Date.now(),
@@ -81,7 +115,7 @@ export default {
         const result = await fetchYahooChart(symbol, '5d', '1d');
         const meta = result.meta;
         const price = Number(meta.regularMarketPrice);
-        if (!(price > 0)) return jsonResponse({ error: 'Sin precio disponible' }, 404, 30);
+        if (!(price > 0)) return send({ error: 'Sin precio disponible' }, 404, 30);
 
         let changePct = Number(meta.regularMarketChangePercent);
         if (!Number.isFinite(changePct)) {
@@ -89,7 +123,7 @@ export default {
           changePct = prevClose > 0 ? ((price - prevClose) / prevClose) * 100 : null;
         }
 
-        return jsonResponse({
+        return send({
           symbol: meta.symbol,
           exchange: meta.exchangeName || 'MEX',
           currency: String(meta.currency || 'MXN').toUpperCase(),
@@ -102,6 +136,9 @@ export default {
       if (path === '/history') {
         const symbol = url.searchParams.get('symbol') || '';
         const range = url.searchParams.get('range') || '1y';
+        if (!HISTORY_RANGES.has(range)) {
+          return send({ error: `range inválido. Usa: ${[...HISTORY_RANGES].join(', ')}` }, 400, 300);
+        }
         const result = await fetchYahooChart(symbol, range, '1d');
         const timestamps = result.timestamp || [];
         const quoteCloses = result.indicators?.quote?.[0]?.close || [];
@@ -117,7 +154,7 @@ export default {
           }
         }
 
-        return jsonResponse({
+        return send({
           symbol: result.meta?.symbol,
           currency: String(result.meta?.currency || 'MXN').toUpperCase(),
           provider: 'BMV / SIC',
@@ -125,9 +162,9 @@ export default {
         }, 200, 3600);
       }
 
-      return jsonResponse({ error: 'Ruta no encontrada. Usa /quote, /history o /fx' }, 404, 60);
+      return send({ error: 'Ruta no encontrada. Usa /quote, /history o /fx' }, 404, 60);
     } catch (err) {
-      return jsonResponse({ error: err?.message || 'Error consultando mercado' }, 502, 10);
+      return send({ error: err?.message || 'Error consultando mercado' }, 502, 10);
     }
   },
 };

@@ -11,12 +11,13 @@
  */
 import { memoDerived } from './derived-cache.js';
 
+// Los colores son variables de css/styles.css: tonos oscuros en modo claro (los brillantes daban ~1.7:1 sobre blanco)
 export const ACCOUNT_TYPES = {
-  activo: { label: 'Activo', prefix: '1', nature: 'deudora', color: '#0a84ff', badgeBg: 'rgba(10, 132, 255, 0.14)' },
-  pasivo: { label: 'Pasivo', prefix: '2', nature: 'acreedora', color: '#ff9f0a', badgeBg: 'rgba(255, 159, 10, 0.16)' },
-  capital: { label: 'Capital', prefix: '3', nature: 'acreedora', color: '#af52de', badgeBg: 'rgba(175, 82, 222, 0.15)' },
-  ingresos: { label: 'Ingresos', prefix: '4', nature: 'acreedora', color: '#30d158', badgeBg: 'rgba(48, 209, 88, 0.15)' },
-  gastos: { label: 'Gastos', prefix: '5', nature: 'deudora', color: '#ff453a', badgeBg: 'rgba(255, 69, 58, 0.15)' },
+  activo: { label: 'Activo', prefix: '1', nature: 'deudora', color: 'var(--type-activo)', badgeBg: 'rgba(10, 132, 255, 0.14)' },
+  pasivo: { label: 'Pasivo', prefix: '2', nature: 'acreedora', color: 'var(--type-pasivo)', badgeBg: 'rgba(255, 159, 10, 0.16)' },
+  capital: { label: 'Capital', prefix: '3', nature: 'acreedora', color: 'var(--type-capital)', badgeBg: 'rgba(175, 82, 222, 0.15)' },
+  ingresos: { label: 'Ingresos', prefix: '4', nature: 'acreedora', color: 'var(--type-ingresos)', badgeBg: 'rgba(48, 209, 88, 0.15)' },
+  gastos: { label: 'Gastos', prefix: '5', nature: 'deudora', color: 'var(--type-gastos)', badgeBg: 'rgba(255, 69, 58, 0.15)' },
 };
 
 export const DEFAULT_ACCOUNTS = [

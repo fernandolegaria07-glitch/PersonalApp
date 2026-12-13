@@ -1,4 +1,4 @@
-const CACHE_NAME = 'balancet-cache-v31';
+const CACHE_NAME = 'balancet-cache-v32';
 const ASSETS = [
   './',
   './index.html',
@@ -34,7 +34,8 @@ const ASSETS = [
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS))
+    // cache: 'reload' salta la caché HTTP del navegador: así no se mezclan módulos de la versión anterior
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS.map((url) => new Request(url, { cache: 'reload' }))))
   );
   self.skipWaiting();
 });

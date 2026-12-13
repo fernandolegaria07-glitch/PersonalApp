@@ -87,6 +87,7 @@ export function renderSecuritySettingsHTML(appState) {
         <button id="sec-backup-encrypted" class="btn btn-primary btn-sm flex-1" type="button">🔐 Respaldo cifrado</button>
         <button id="sec-backup-plain" class="btn btn-secondary btn-sm flex-1" type="button">⬇ Respaldo normal</button>
       </div>
+      <div class="fs-11 c-secondary mt-8 lh-1_45">Tus claves de API (Finnhub, Twelve Data) solo se guardan en el respaldo cifrado.</div>
 
       <div class="settings-group-title mt-14">PIN de bloqueo</div>
       ${s.pin ? `

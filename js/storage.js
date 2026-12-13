@@ -349,6 +349,15 @@ export function getStorageInfo() {
   };
 }
 
+/**
+ * Ícono de cuenta seguro para pintarse dentro de HTML: sin caracteres de marcado y corto.
+ * Un respaldo editado a mano podría traer `<img onerror=…>` como "emoji".
+ */
+export function cleanIcon(icon, fallback = '') {
+  const text = Array.from(String(icon ?? '').replace(/[<>&"'`=\\]/g, '').trim()).slice(0, 8).join('');
+  return text || fallback;
+}
+
 export function sanitizeState(raw) {
   const base = getInitialState();
   if (!raw || typeof raw !== 'object') return base;
@@ -380,6 +389,7 @@ export function sanitizeState(raw) {
 
   // Asignar código contable (1xx..5xx) si viene de una versión anterior sin código
   for (const acc of accounts) {
+    if (acc.icon != null) acc.icon = cleanIcon(acc.icon);
     if (!acc.code) {
       const def = defaultById.get(acc.id);
       acc.code = def?.code || getNextAccountCode(accounts, acc.type || 'activo');
@@ -459,13 +469,22 @@ function buildBackupSummary(sanitized, exportedAt = null) {
   };
 }
 
-/** Contenido de un respaldo: todos tus datos, sin el PIN ni la configuración de bloqueo del teléfono. */
-export function buildBackupPayload(state) {
+/** Copia del estado sin tus claves de API (Finnhub, Twelve Data). */
+export function stripApiKeys(state) {
+  if (!state?.marketSettings) return state;
+  return { ...state, marketSettings: { ...state.marketSettings, finnhubKey: '', twelveDataKey: '' } };
+}
+
+/**
+ * Contenido de un respaldo: todos tus datos, sin el PIN ni la configuración de bloqueo del teléfono.
+ * Las claves de API solo van en el respaldo cifrado: un JSON sin cifrar se comparte y se queda en la nube.
+ */
+export function buildBackupPayload(state, { includeApiKeys = false } = {}) {
   return {
     app: 'BalanceT-ContaFlash',
     version: 3,
     exportedAt: new Date().toISOString(),
-    data: stripSecurityForBackup(state),
+    data: stripSecurityForBackup(includeApiKeys ? state : stripApiKeys(state)),
   };
 }
 
@@ -506,7 +525,7 @@ export async function exportBackupJSON(state) {
 
 /** Respaldo cifrado: el archivo solo se puede abrir con tu contraseña. */
 export async function exportEncryptedBackup(state, password) {
-  const envelope = await encryptBackupPayload(buildBackupPayload(state), password);
+  const envelope = await encryptBackupPayload(buildBackupPayload(state, { includeApiKeys: true }), password);
   const blob = new Blob([JSON.stringify(envelope)], { type: 'application/json' });
   return saveBackupFile(blob, `balancet-cifrado-${dateStamp()}.json`);
 }
