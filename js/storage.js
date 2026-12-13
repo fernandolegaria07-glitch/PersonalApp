@@ -8,6 +8,7 @@ import { DEFAULT_PRESETS } from './finance-modules.js';
 import { migrateInvestmentLots } from './investments.js';
 import { isYieldAccount, ensureYieldIncomeAccount } from './yield-accounts.js';
 import { normalizeOffers } from './yield-compare.js';
+import { normalizeGoals } from './savings-goals.js';
 import {
   getDefaultSecurity,
   normalizeSecurity,
@@ -34,6 +35,7 @@ export function getInitialState() {
     theme: 'auto', // 'auto' | 'light' | 'dark'
     simpleMode: false, // true: textos sin términos contables (Entró / Salió / Te queda)
     yieldOffers: [], // Comparador: apps que quieres comparar sin tener cuenta (paso 6)
+    savingsGoals: [], // Metas de ahorro, en orden de prioridad (paso 7)
     security: getDefaultSecurity(), // PIN y recordatorio de respaldo (paso 8). No viaja en los respaldos.
     accounts: structuredClone(DEFAULT_ACCOUNTS),
     transactions: [],
@@ -259,6 +261,7 @@ export function sanitizeState(raw) {
     theme: ['auto', 'light', 'dark'].includes(raw.theme) ? raw.theme : 'auto',
     simpleMode: raw.simpleMode === true,
     yieldOffers: normalizeOffers(raw.yieldOffers),
+    savingsGoals: normalizeGoals(raw.savingsGoals),
     security: normalizeSecurity(raw.security),
     accounts,
     transactions,
