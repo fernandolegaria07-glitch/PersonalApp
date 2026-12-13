@@ -466,7 +466,8 @@ function navigateToTab(tab) {
   window.scrollTo({ top: 0, behavior: 'instant' });
   if (tab === 'inversiones') {
     if (recordPortfolioSnapshot(appState)) saveState(appState);
-    maybeAutoRefreshFx();
+    // Con activos, la actualización de precios ya trae el dólar: no pedirlo dos veces
+    if (!(appState.investments || []).length) maybeAutoRefreshFx();
     maybeAutoRefreshMarketAndAlerts(false);
   }
   syncMarketAutoRefresh();
@@ -487,7 +488,7 @@ async function maybeAutoRefreshFx() {
 }
 
 function checkAndNotifyPriceAlerts(notifyUser = true) {
-  const { triggeredActive } = evaluatePriceAlerts(
+  const { evaluated, triggeredActive } = evaluatePriceAlerts(
     appState.priceAlerts,
     appState.investments,
     appState.marketQuotes,
@@ -496,30 +497,52 @@ function checkAndNotifyPriceAlerts(notifyUser = true) {
 
   const newlyTriggered = [];
   const now = Date.now();
-  const cooldownMs = 60 * 60 * 1000; // 1 hora antes de volver a sonar si no fue descartada
+  // Una alerta suena UNA vez cuando se cumple. Si sigue cumpliéndose y no la marcaste "Entendido",
+  // recuerda una vez al día (antes: cada hora con la app abierta).
+  const reminderMs = 24 * 60 * 60 * 1000;
+  let changed = false;
 
-  for (const item of triggeredActive) {
+  for (const item of evaluated) {
     const raw = (appState.priceAlerts || []).find((a) => a.id === item.id);
     if (!raw) continue;
-    const shouldNotify = !raw.lastTriggeredAt || (now - raw.lastTriggeredAt > cooldownMs);
-    if (shouldNotify) {
+    const hasData = item.currentPrice !== null || item.dayChangePct !== null;
+
+    if (!item.isHit) {
+      // La condición dejó de cumplirse (con precio a la vista): queda lista para avisar la próxima vez
+      if (hasData && (raw.hitActive || raw.dismissed || raw.lastTriggeredAt)) {
+        raw.hitActive = false;
+        raw.dismissed = false;
+        raw.lastTriggeredAt = null; // el próximo cruce cuenta como nuevo
+        changed = true;
+      }
+      continue;
+    }
+    if (raw.dismissed) continue;
+
+    // Alertas de versiones anteriores: si ya sonó hace poco, no repetir al actualizar la app
+    if (!raw.hitActive && raw.lastTriggeredAt && now - raw.lastTriggeredAt < reminderMs) {
+      raw.hitActive = true;
+      changed = true;
+      continue;
+    }
+    if (!raw.hitActive || now - (raw.lastTriggeredAt || 0) > reminderMs) {
+      raw.hitActive = true;
       raw.lastTriggeredAt = now;
-      raw.dismissed = false;
+      changed = true;
       newlyTriggered.push(item);
     }
   }
 
-  if (newlyTriggered.length > 0) {
-    saveState(appState);
-    if (notifyUser) {
-      const first = newlyTriggered[0];
-      const msg = newlyTriggered.length === 1
-        ? first.message
-        : `🔔 ${newlyTriggered.length} alertas de acciones activadas (${newlyTriggered.map((x) => x.ticker).join(', ')})`;
-      showToast(msg);
-      if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
-        triggerTestNotification('📈 Alerta de precio · BalanceT', msg);
-      }
+  if (changed) saveState(appState);
+  if (newlyTriggered.length > 0 && notifyUser) {
+    const first = newlyTriggered[0];
+    const tickers = [...new Set(newlyTriggered.map((x) => x.ticker))].join(', ');
+    const msg = newlyTriggered.length === 1
+      ? first.message
+      : `🔔 ${newlyTriggered.length} alertas de precio activadas (${tickers})`;
+    showToast(msg);
+    if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+      triggerTestNotification({ title: '📈 Alerta de precio · BalanceT', body: msg });
     }
   }
 

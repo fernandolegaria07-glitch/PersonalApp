@@ -184,14 +184,17 @@ function getAssetShortfall(accountId, amountMXN) {
 export async function handleRefreshMarketQuotes() {
   if (ui.invRefreshing) return;
   ui.invRefreshing = true;
+  // El temporizador automático cuenta desde aquí: no repetir la misma descarga al minuto
+  ui.invLastAutoRefresh = Date.now();
   renderInversiones();
 
   try {
     const before = { quotes: appState.marketQuotes, history: appState.marketHistory };
     // Cotizaciones e históricos no dependen entre sí: se descargan al mismo tiempo
     const [result, histRes] = await Promise.all([
-      refreshAllMarketData(appState.investments, appState.marketQuotes, appState.marketSettings),
-      refreshMarketHistory(appState.investments, appState.marketHistory, appState.marketSettings),
+      // Tocar 🔄 fuerza: reintenta también lo que falló hace poco
+      refreshAllMarketData(appState.investments, appState.marketQuotes, appState.marketSettings, { force: true }),
+      refreshMarketHistory(appState.investments, appState.marketHistory, appState.marketSettings, { force: true }),
     ]);
     // Solo lo descargado: no pisar claves de API ni cambios hechos mientras se descargaba
     applyMarketRefresh(appState, before, result, histRes);
@@ -203,6 +206,9 @@ export async function handleRefreshMarketQuotes() {
     const parts = [];
     if (result.fxUpdated) parts.push(`USD/MXN $${result.marketSettings.usdMxn.toFixed(2)}`);
     if (result.updatedCount > 0) parts.push(`${result.updatedCount} precios en vivo`);
+    // Antes los tickers que fallaban no se avisaban (o salía "Sin conexión")
+    const failed = [...new Set(result.failedTickers || [])];
+    if (failed.length > 0) parts.push(`sin precio: ${failed.slice(0, 3).join(', ')}${failed.length > 3 ? '…' : ''}`);
 
     if (triggeredAlerts.length === 0) {
       if (result.skippedEquitiesNeedKey > 0) {
@@ -2341,7 +2347,8 @@ export function openMarketApiModal() {
     <form id="market-api-form">
       <div class="form-group">
         <label class="form-label" for="api-sic-proxy">🇲🇽 URL Proxy SIC México / BMV (Recomendado · Gratis)</label>
-        <input id="api-sic-proxy" class="input" type="url" placeholder="https://tu-proxy.tu-usuario.workers.dev" autocomplete="off" value="${escapeHTML(s.sicProxyUrl || '')}" />
+        <input id="api-sic-proxy" class="input" type="url" placeholder="https://tu-proxy.tu-usuario.workers.dev" autocomplete="off" value="${escapeHTML(s.sicProxyUrl || '')}" aria-describedby="api-sic-proxy-help" />
+        <div id="api-sic-proxy-help" class="fs-12 c-muted mt-4">Déjalo vacío para no usar ningún proxy.</div>
       </div>
       <div class="form-group">
         <label class="form-label" for="api-usdmxn">Tipo de cambio USD/MXN (respaldo offline)</label>
@@ -2368,6 +2375,8 @@ export function openMarketApiModal() {
       ...appState.marketSettings,
       usdMxn,
       sicProxyUrl,
+      // Dejarlo vacío a propósito apaga el proxy (antes volvía el de fábrica al recargar)
+      sicProxyDisabled: !sicProxyUrl,
       finnhubKey: document.getElementById('api-finnhub').value.trim(),
       twelveDataKey: document.getElementById('api-twelvedata').value.trim(),
     };

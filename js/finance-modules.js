@@ -709,7 +709,10 @@ export function generateAlertICS(alert) {
 
 export async function triggerTestNotification(alert) {
   const title = alert?.title || 'Prueba de notificación · BalanceT';
-  const body = alert?.amount
+  // `body` permite mandar cualquier mensaje (p. ej. una alerta de precio), no solo recordatorios de pago
+  const body = alert?.body
+    ? String(alert.body)
+    : alert?.amount
     ? `Recordatorio de pago por $${Number(alert.amount).toFixed(2)} MXN.`
     : 'Tus alertas de Pasivo están funcionando correctamente.';
 
