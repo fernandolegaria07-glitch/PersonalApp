@@ -8,6 +8,7 @@ Aplicación web progresiva (PWA) gratuita, permanente, 100% offline y privada pa
 - **Cuentas que rinden:** Mercado Pago, DiDi, Nu y otras apps con un solo saldo, historial de tasas y topes. El rendimiento se calcula día por día y se registra cada mes en la cuenta **406 Rendimientos / Intereses**; con *Ajustar a saldo real* cuadras contra lo que dice tu app.
 - **Comparador de rendimientos:** reparte tu dinero entre tus cuentas y ofertas que quieras comparar (por ejemplo, "Nu 14%"), respetando los topes. Te dice qué mover, cuánto ganarías de más al año y cuánto dinero tienes sin rendir.
 - **Sección de Tareas:** Independiente de finanzas, con prioridades (Alta/Media/Baja), etiquetas, fechas límite, alertas de vencimiento y barra de progreso.
+- **Metas de ahorro:** monto y fecha límite, ligadas a la cuenta donde guardas ese dinero (si rinde, cuenta el rendimiento). Te dice cuánto apartar al mes, si vas a tiempo con tu ritmo real de los últimos 3 meses y reparte el saldo entre metas por prioridad. También metas "a mano" sin cuenta.
 - **Seguridad:** PIN de bloqueo (al abrir y al volver a la app, con espera tras intentos fallidos), respaldo **cifrado con contraseña** (AES-256) y recordatorio de respaldo en el Resumen. En iPhone los respaldos se guardan con *Compartir → Guardar en Archivos*. El PIN no viaja en los respaldos.
 - **Local + Respaldo JSON:** Todo se guarda en tu dispositivo (sin cuentas ni suscripciones) con botones para exportar y restaurar respaldos `.json`.
 

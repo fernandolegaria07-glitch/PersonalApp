@@ -82,6 +82,7 @@ import {
   openCashflowItemModal,
 } from './views-extra.js';
 import { renderRendimientosView } from './views-yield.js';
+import { renderMetasView, renderGoalsSummaryHTML } from './views-goals.js';
 import { processYieldAccounts } from './yield-accounts.js';
 
 const TASK_CATEGORIES = ['Escuela', 'Finanzas', 'Personal', 'Trabajo', 'Otro'];
@@ -304,7 +305,7 @@ function closeDrawer() {
 function navigateToTab(tab) {
   ui.tab = tab;
   closeDrawer();
-  if (tab === 'rendimientos') {
+  if (tab === 'rendimientos' || tab === 'metas') {
     // Si cambió el mes con la app abierta, registrar los rendimientos del mes que terminó
     const yieldRes = processYieldAccounts(appState, getTodayISO());
     if (yieldRes.count > 0) {
@@ -657,6 +658,7 @@ function renderUncached() {
     informes: ['Informes', 'Balance, Resultados, Cierre y Semanal'],
     inversiones: ['Inversiones', 'Portafolio, alertas de precio y reporte'],
     rendimientos: ['Cuentas que rinden', 'Mercado Pago, DiDi, Nu y más'],
+    metas: ['Metas de ahorro', 'Cuánto apartar y si vas a tiempo'],
     tareas: ['Tareas', 'Pendientes y recordatorios'],
   };
   const [title, subtitle] = titles[ui.tab] || titles.resumen;
@@ -673,6 +675,7 @@ function renderUncached() {
   else if (ui.tab === 'informes') renderInformesView(ctx);
   else if (ui.tab === 'inversiones') renderInversiones();
   else if (ui.tab === 'rendimientos') renderRendimientosView(ctx);
+  else if (ui.tab === 'metas') renderMetasView(ctx);
   else if (ui.tab === 'tareas') renderTareas();
 }
 
@@ -933,6 +936,8 @@ function renderResumen() {
       `}
     </section>
 
+    ${renderGoalsSummaryHTML(appState, escapeHTML)}
+
     <section>
       <div class="section-head">
         <h2 class="section-title">Últimos movimientos</h2>
@@ -987,6 +992,7 @@ function renderResumen() {
   document.getElementById('go-proj-banner')?.addEventListener('click', () => navigateToTab('proyeccion'));
   document.getElementById('go-tareas')?.addEventListener('click', () => navigateToTab('tareas'));
   bindBackupReminder(getViewsContext());
+  document.getElementById('go-metas')?.addEventListener('click', () => navigateToTab('metas'));
   document.getElementById('go-movimientos')?.addEventListener('click', () => {
     ui.contaSubTab = 'diario';
     navigateToTab('contabilidad');
