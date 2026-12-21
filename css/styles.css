@@ -3113,3 +3113,122 @@ body.is-locked .drawer-backdrop { visibility: hidden; }
   color: #fff;
   border: 1px solid rgba(255, 255, 255, 0.6);
 }
+
+/* =========================================================
+   ANÁLISIS FINANCIERO
+   ========================================================= */
+.fa-dropzone {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 28px 16px;
+  border: 2px dashed var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.fa-dropzone:hover,
+.fa-dropzone.is-over {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.fa-dropzone:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.fa-drop-icon { font-size: 30px; }
+.fa-drop-title { font-size: 16px; font-weight: 730; }
+.fa-drop-hint { font-size: 12.5px; color: var(--text-secondary); }
+
+.fa-file {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+.fa-file-icon { font-size: 26px; }
+.fa-file-info { min-width: 0; }
+.fa-file-name { font-weight: 680; overflow-wrap: anywhere; }
+.fa-file-meta { font-size: 12.5px; color: var(--text-secondary); }
+
+.fa-alert {
+  margin-top: 10px;
+  padding: 11px 13px;
+  border-radius: var(--radius-sm);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+.fa-alert ul { margin: 4px 0 0; padding-left: 18px; }
+.fa-alert.is-error { background: var(--red-soft); color: var(--red); }
+.fa-alert.is-warn { margin-top: 0; background: var(--amber-soft); color: var(--text); border: 1px solid var(--amber-soft); }
+
+.fa-progress { display: flex; align-items: center; gap: 12px; font-weight: 600; }
+.fa-spinner {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  border-radius: 50%;
+  border: 3px solid var(--accent-soft);
+  border-top-color: var(--accent);
+  animation: fa-spin 0.8s linear infinite;
+}
+@keyframes fa-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .fa-spinner { animation-duration: 2.4s; } }
+
+.fa-howto ol { margin: 10px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 7px; font-size: 14px; line-height: 1.45; }
+.fa-note { margin: 8px 0 0; font-size: 12.5px; color: var(--text-secondary); line-height: 1.45; }
+.fa-source { font-size: 12px; color: var(--text-muted); line-height: 1.4; overflow-wrap: anywhere; }
+.fa-missing { color: var(--amber); }
+.fa-inline { display: flex; gap: 8px; align-items: stretch; }
+.fa-inline .input { flex: 1; min-width: 0; }
+.fa-inline-btn { width: auto; flex: none; white-space: nowrap; }
+.fa-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
+@media (max-width: 360px) { .fa-grid-2 { grid-template-columns: 1fr; } }
+
+.fa-debt-detail { font-size: 12.5px; color: var(--text-secondary); }
+.fa-debt-detail summary { cursor: pointer; color: var(--accent); font-weight: 600; padding: 2px 0; }
+.fa-debt-detail ul { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.fa-debt-detail li { display: flex; justify-content: space-between; gap: 10px; }
+
+.fa-summary { border-width: 2px; }
+.fa-summary.is-bueno { border-color: var(--green); }
+.fa-summary.is-regular { border-color: var(--amber); }
+.fa-summary.is-malo { border-color: var(--red); }
+.fa-summary-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.fa-summary-label { font-size: 12.5px; font-weight: 650; color: var(--text-secondary); }
+.fa-summary-verdict { font-size: 26px; font-weight: 800; letter-spacing: -0.4px; }
+.fa-summary.is-bueno .fa-summary-verdict { color: var(--green); }
+.fa-summary.is-regular .fa-summary-verdict { color: var(--amber); }
+.fa-summary.is-malo .fa-summary-verdict { color: var(--red); }
+.fa-score { font-size: 28px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.fa-score span { font-size: 13px; font-weight: 650; color: var(--text-secondary); }
+.fa-summary-text { margin: 8px 0 10px; font-size: 14px; line-height: 1.45; }
+.fa-counts { display: flex; flex-wrap: wrap; gap: 6px; }
+
+.fa-verdict {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 3px 10px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.fa-verdict.is-bueno { background: var(--green-soft); color: var(--green); }
+.fa-verdict.is-regular { background: var(--amber-soft); color: var(--amber); }
+.fa-verdict.is-malo { background: var(--red-soft); color: var(--red); }
+.fa-verdict.is-na { background: var(--surface-2); color: var(--text-secondary); border: 1px solid var(--border); }
+
+.fa-group { display: flex; flex-direction: column; gap: 10px; }
+.fa-group-title { margin-top: 4px; }
+.fa-ratio-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.fa-ratio-name { margin: 0; font-size: 15px; font-weight: 720; }
+.fa-ratio-value { font-size: 28px; font-weight: 800; letter-spacing: -0.5px; margin: 4px 0 8px; }
+.fa-ratio[data-ratio] .fa-ratio-body { margin: 0; display: grid; grid-template-columns: 1fr; gap: 2px; font-size: 13.5px; line-height: 1.45; }
+.fa-ratio-body dt { font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; color: var(--text-muted); margin-top: 8px; }
+.fa-ratio-body dd { margin: 0; }
+.fa-disclaimer { margin: 0; font-size: 12px; color: var(--text-muted); line-height: 1.5; text-align: center; }
