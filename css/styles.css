@@ -3232,3 +3232,59 @@ body.is-locked .drawer-backdrop { visibility: hidden; }
 .fa-ratio-body dt { font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; color: var(--text-muted); margin-top: 8px; }
 .fa-ratio-body dd { margin: 0; }
 .fa-disclaimer { margin: 0; font-size: 12px; color: var(--text-muted); line-height: 1.5; text-align: center; }
+
+/* Historial y comparación del análisis financiero */
+.fa-hist-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.fa-hist-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.fa-hist-row:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.fa-hist-row.is-open,
+.fa-hist-row.is-checked { border-color: var(--accent); background: var(--accent-soft); }
+.fa-hist-check { width: 20px; height: 20px; flex: none; accent-color: var(--accent); }
+.fa-hist-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.fa-hist-title { font-weight: 680; overflow-wrap: anywhere; }
+.fa-hist-meta { font-size: 12px; color: var(--text-secondary); }
+.fa-select-hint { margin: 0 0 10px; }
+.fa-save .fa-note { margin-top: 8px; }
+
+.fa-compare-scroll { overflow-x: auto; margin: 0 -16px; padding: 0 16px; -webkit-overflow-scrolling: touch; }
+.fa-compare-scroll:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; }
+.fa-compare { border-collapse: separate; border-spacing: 0 4px; min-width: 100%; font-size: 13.5px; }
+.fa-compare th,
+.fa-compare td { padding: 8px 10px; white-space: nowrap; text-align: right; }
+.fa-compare thead th { font-size: 12.5px; font-weight: 720; vertical-align: bottom; }
+.fa-compare thead th span { display: block; font-size: 11.5px; font-weight: 600; color: var(--text-secondary); }
+.fa-compare th[scope="row"],
+.fa-compare thead th:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  text-align: left;
+  background: var(--surface);
+  font-weight: 650;
+  color: var(--text-secondary);
+}
+.fa-cell { font-variant-numeric: tabular-nums; font-weight: 650; border-radius: 8px; }
+.fa-cell.is-bueno { background: var(--green-soft); color: var(--green); }
+.fa-cell.is-regular { background: var(--amber-soft); color: var(--amber); }
+.fa-cell.is-malo { background: var(--red-soft); color: var(--red); }
+.fa-cell.is-na { color: var(--text-muted); }
+.fa-cell.is-best { box-shadow: inset 0 0 0 2px currentColor; }
+.fa-star { font-size: 12px; }
+.fa-compare-total .fa-cell span { display: block; font-size: 11.5px; font-weight: 600; opacity: 0.85; }
+.fa-insights { margin: 10px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; line-height: 1.45; }
+.fa-compare th[scope="row"] { white-space: normal; min-width: 86px; max-width: 104px; line-height: 1.25; font-size: 12.5px; padding-left: 0; }
+.fa-compare td { padding: 8px 9px; }
+.fa-compare thead th:not(:first-child) { white-space: normal; min-width: 84px; max-width: 120px; }

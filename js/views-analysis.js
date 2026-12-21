@@ -4,15 +4,19 @@
  * El PDF no se guarda ni sale del teléfono; solo el precio de la acción se descarga (con tu proxy SIC).
  * La lógica vive en financial-analysis.js y la lectura del PDF en pdf-text.js.
  */
+import { extractFinancialData, FIELD_LABELS, VERDICT_LABEL } from './financial-analysis.js';
 import {
-  extractFinancialData,
-  computeRatios,
-  summarizeVerdicts,
-  parseUserNumber,
-  FIELD_LABELS,
-  VERDICT_LABEL,
-} from './financial-analysis.js';
+  evaluateForm,
+  formToInputs,
+  upsertAnalysis,
+  removeAnalyses,
+  sortAnalyses,
+  compareAnalyses,
+  analysisTitle,
+} from './financial-history.js';
 import { fetchEquityQuote, normalizeProxyBaseUrl, normalizeTicker } from './investments.js';
+
+export { formToInputs };
 
 const MAX_BYTES = 80 * 1024 * 1024;
 const UNIT_OPTIONS = [
@@ -38,11 +42,27 @@ const st = {
   quote: null,
   fetching: false,
   runId: 0,
+  savedId: null, // id en el historial del análisis abierto (null = sin guardar)
+  priceAt: null, // cuándo se puso el precio
+  selecting: false, // modo "Seleccionar" del historial
+  selected: new Set(),
+  compareIds: null, // con 2 o más: se muestra la comparación
 };
 
-/** Para pruebas: vuelve a empezar. */
+/** Quita el documento y el análisis abierto (el historial no se toca). */
 export function resetAnalysisState() {
-  Object.assign(st, { stage: 'empty', file: null, error: '', progress: null, extraction: null, form: null, quote: null, fetching: false, runId: st.runId + 1 });
+  Object.assign(st, {
+    stage: 'empty', file: null, error: '', progress: null, extraction: null, form: null, quote: null,
+    fetching: false, runId: st.runId + 1, savedId: null, priceAt: null,
+  });
+}
+
+const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+function fmtDay(ms) {
+  if (!ms) return '';
+  const d = new Date(ms);
+  const sameYear = d.getFullYear() === new Date().getFullYear();
+  return `${d.getDate()} ${MONTHS[d.getMonth()]}${sameYear ? '' : ` ${d.getFullYear()}`}`;
 }
 
 function fmtInput(n, maxDecimals = 2) {
@@ -66,6 +86,29 @@ function unitWord(unit) {
    ========================================================= */
 export function renderAnalisisView(ctx) {
   const { els, escapeHTML } = ctx;
+  const saved = sortAnalyses(ctx.appState.financialAnalyses);
+  // Si se borró algo del historial, que no quede seleccionado ni abierto
+  const ids = new Set(saved.map((a) => a.id));
+  st.selected = new Set([...st.selected].filter((id) => ids.has(id)));
+  if (st.savedId && !ids.has(st.savedId)) st.savedId = null;
+  if (!saved.length) st.selecting = false;
+
+  if (st.compareIds) {
+    const list = st.compareIds.map((id) => saved.find((a) => a.id === id)).filter(Boolean);
+    if (list.length >= 2) {
+      els.main.innerHTML = renderCompare(list, ctx);
+      document.getElementById('fa-compare-back')?.addEventListener('click', () => {
+        st.compareIds = null;
+        renderAnalisisView(ctx);
+        window.scrollTo({ top: 0, behavior: 'instant' });
+      });
+      return;
+    }
+    st.compareIds = null;
+  }
+
+  const historyHTML = saved.length ? renderHistory(saved, escapeHTML, ctx) : '';
+  const fromHistory = Boolean(st.file?.fromHistory);
 
   els.main.innerHTML = `
     <section class="card">
@@ -77,10 +120,11 @@ export function renderAnalisisView(ctx) {
       ${st.error ? `<div class="fa-alert is-error" role="alert">${escapeHTML(st.error)}</div>` : ''}
       ${st.file ? `
         <div class="btn-row">
-          <button id="fa-clear" class="btn btn-secondary btn-sm flex-1" type="button" ${st.stage === 'reading' ? 'disabled' : ''}>Limpiar</button>
+          <button id="fa-clear" class="btn btn-secondary btn-sm flex-1" type="button" ${st.stage === 'reading' ? 'disabled' : ''}>${fromHistory ? 'Cerrar' : 'Limpiar'}</button>
+          ${fromHistory ? '' : `
           <button id="fa-start" class="btn btn-primary btn-sm flex-1" type="button" ${st.stage === 'reading' ? 'disabled' : ''}>
             ${st.stage === 'done' ? 'Volver a analizar' : 'Comenzar análisis'}
-          </button>
+          </button>`}
         </div>
       ` : ''}
       <input id="fa-file-input" type="file" accept="application/pdf,.pdf" class="hidden" />
@@ -93,7 +137,11 @@ export function renderAnalisisView(ctx) {
       </section>
     ` : ''}
 
+    ${st.stage !== 'done' ? historyHTML : ''}
+
     ${st.stage === 'done' && st.form ? renderAnalysis(escapeHTML) : ''}
+
+    ${st.stage === 'done' ? historyHTML : ''}
 
     ${st.stage === 'empty' ? `
       <section class="card fa-howto">
@@ -109,6 +157,7 @@ export function renderAnalisisView(ctx) {
   `;
 
   bindEvents(ctx);
+  bindHistoryEvents(ctx, saved);
   if (st.stage === 'done') renderResults(ctx);
 }
 
@@ -123,6 +172,17 @@ function renderDropzone() {
 }
 
 function renderFileCard(escapeHTML) {
+  if (st.file.fromHistory) {
+    return `
+    <div class="fa-file">
+      <span class="fa-file-icon" aria-hidden="true">🗂</span>
+      <div class="fa-file-info">
+        <div class="fa-file-name">${escapeHTML(st.file.title)}</div>
+        <div class="fa-file-meta">Del historial · guardado el ${fmtDay(st.file.savedAt)}${st.file.name ? ` · ${escapeHTML(st.file.name)}` : ''}</div>
+      </div>
+    </div>
+  `;
+  }
   return `
     <div class="fa-file">
       <span class="fa-file-icon" aria-hidden="true">📕</span>
@@ -190,6 +250,16 @@ function renderAnalysis(escapeHTML) {
     ` : ''}
 
     <div id="fa-results"></div>
+
+    <section class="card fa-save">
+      <div class="btn-row">
+        <button id="fa-save" class="btn btn-primary btn-sm flex-1" type="button">💾 ${st.savedId ? 'Guardar cambios' : 'Guardar en historial'}</button>
+        ${st.savedId ? '<button id="fa-delete-one" class="btn btn-danger btn-sm flex-1" type="button">🗑 Borrar del historial</button>' : ''}
+      </div>
+      <p class="fa-note">${st.savedId
+        ? 'Está en tu historial. Si cambias datos o el precio, toca “Guardar cambios”.'
+        : 'Se guardan los números y el precio, no el PDF. Luego lo abres, lo actualizas o lo comparas con otras empresas.'}</p>
+    </section>
 
     <section class="card">
       <div class="section-head">
@@ -282,49 +352,11 @@ function quoteNote(escapeHTML) {
    RESULTADOS
    ========================================================= */
 
-/** Las cifras del formulario en unidades, listas para calcular. */
-export function formToInputs(form, usdMxn) {
-  const unit = Number(form.unit) || 1;
-  const n = (k) => parseUserNumber(form[k]);
-  const scaled = (k) => (n(k) === null ? null : n(k) * unit);
-  const d = {
-    revenue: scaled('revenue'),
-    grossProfit: scaled('grossProfit'),
-    operatingIncome: scaled('operatingIncome'),
-    pretaxIncome: scaled('pretaxIncome'),
-    netIncome: scaled('netIncome'),
-    equity: scaled('equity'),
-    debt: scaled('debt'),
-    sharesOutstanding: n('sharesOutstanding') === null ? null : n('sharesOutstanding') * 1e6,
-    eps: n('eps'),
-  };
-  // Precio y dividendo a la moneda del reporte
-  let price = n('price');
-  let dividend = n('dividend');
-  let fxNote = '';
-  if (form.priceCurrency !== form.currency && (price !== null || dividend !== null)) {
-    const fx = Number(usdMxn) > 0 ? Number(usdMxn) : null;
-    if (!fx) {
-      fxNote = 'El precio y el reporte están en monedas distintas y no tengo el tipo de cambio: actualiza precios en Inversiones.';
-      price = null;
-      dividend = null;
-    } else {
-      const conv = form.priceCurrency === 'USD' ? (v) => v * fx : (v) => v / fx;
-      if (price !== null) price = conv(price);
-      if (dividend !== null) dividend = conv(dividend);
-      fxNote = `El precio está en ${form.priceCurrency} y el reporte en ${form.currency}: lo convertí con un dólar de $${fx.toFixed(2)}.`;
-    }
-  }
-  return { d, m: { price, dividendPerShare: dividend, currency: form.currency }, fxNote };
-}
-
 function renderResults(ctx) {
   const box = document.getElementById('fa-results');
   if (!box || !st.form) return;
   const { escapeHTML, appState } = ctx;
-  const { d, m, fxNote } = formToInputs(st.form, appState.marketSettings?.usdMxn);
-  const ratios = computeRatios(d, m);
-  const sum = summarizeVerdicts(ratios);
+  const { ratios, summary: sum, fxNote } = evaluateForm(st.form, appState.marketSettings?.usdMxn);
   const byId = Object.fromEntries(ratios.map((r) => [r.id, r]));
   const company = st.form.company.trim() || (st.form.ticker ? normalizeTicker(st.form.ticker) : 'La empresa');
 
@@ -418,6 +450,7 @@ function bindEvents(ctx) {
     const evt = el.tagName === 'SELECT' ? 'change' : 'input';
     el.addEventListener(evt, () => {
       st.form[key] = el.value;
+      if (key === 'price') st.priceAt = el.value.trim() ? Date.now() : null;
       if (key === 'unit') {
         // Cambia la etiqueta (miles/millones) de los campos de dinero
         renderAnalisisView(ctx);
@@ -461,7 +494,7 @@ export async function acceptFile(file, ctx) {
     return;
   }
   st.runId++;
-  Object.assign(st, { stage: 'loaded', file: { name: file.name || 'documento.pdf', size: file.size, bytes }, extraction: null, form: null, quote: null, progress: null });
+  Object.assign(st, { stage: 'loaded', file: { name: file.name || 'documento.pdf', size: file.size, bytes }, extraction: null, form: null, quote: null, progress: null, savedId: null, priceAt: null });
   renderAnalisisView(ctx);
 }
 
@@ -570,6 +603,7 @@ async function fetchPrice(ctx) {
     if (q && q.price > 0) {
       st.quote = { price: q.price, currency: q.currency, provider: q.provider, symbol: q.resolvedSymbol || ticker, at: Date.now() };
       st.form.price = fmtInput(q.price);
+      st.priceAt = Date.now();
       st.form.priceCurrency = q.currency;
     } else {
       st.quote = { error: `No encontré el precio de ${ticker}. Revisa el ticker (en la BMV termina en .MX) o escríbelo a mano.` };
@@ -592,4 +626,195 @@ function refreshQuoteBits(ctx) {
   }
   const note = document.getElementById('fa-quote-note');
   if (note) note.innerHTML = quoteNote(ctx.escapeHTML);
+}
+
+/* =========================================================
+   HISTORIAL
+   ========================================================= */
+function renderHistory(saved, escapeHTML, ctx) {
+  const usdMxn = ctx.appState.marketSettings?.usdMxn;
+  const k = st.selected.size;
+  return `
+    <section class="card" id="fa-history">
+      <div class="section-head">
+        <h2 class="section-title">🗂 Historial (${saved.length})</h2>
+        <button id="fa-select-toggle" class="link-btn" type="button">${st.selecting ? 'Cancelar' : 'Seleccionar'}</button>
+      </div>
+      ${st.selecting ? '<p class="fa-note fa-select-hint">Palomea los análisis que quieras borrar o comparar.</p>' : ''}
+      <ul class="fa-hist-list">
+        ${saved.map((a) => {
+          const { summary } = evaluateForm(a.form, usdMxn);
+          const checked = st.selected.has(a.id);
+          const open = st.savedId === a.id;
+          const body = `
+            <span class="fa-hist-main">
+              <span class="fa-hist-title">${escapeHTML(analysisTitle(a))}${a.year ? ` · ${a.year}` : ''}</span>
+              <span class="fa-hist-meta">${fmtDay(a.updatedAt)}${a.form.ticker ? ` · ${escapeHTML(a.form.ticker.toUpperCase())}` : ''}${open ? ' · abierto' : ''}</span>
+            </span>
+            <span class="fa-verdict is-${summary.overall}">${summary.overall === 'na' ? 'Sin dato' : `${VERDICT_LABEL[summary.overall]} ${Math.round(summary.score * 100)}/100`}</span>
+          `;
+          return st.selecting
+            ? `<li><label class="fa-hist-row ${checked ? 'is-checked' : ''}"><input type="checkbox" class="fa-hist-check" data-hist-check="${a.id}" ${checked ? 'checked' : ''} />${body}</label></li>`
+            : `<li><button class="fa-hist-row ${open ? 'is-open' : ''}" type="button" data-hist-open="${a.id}">${body}</button></li>`;
+        }).join('')}
+      </ul>
+      ${st.selecting ? `
+        <div class="btn-row">
+          <button id="fa-delete-selected" class="btn btn-danger btn-sm flex-1" type="button" ${k ? '' : 'disabled'}>🗑 Borrar seleccionados${k ? ` (${k})` : ''}</button>
+          <button id="fa-compare" class="btn btn-primary btn-sm flex-1" type="button" ${k >= 2 ? '' : 'disabled'}>⚖️ Comparar${k ? ` (${k})` : ''}</button>
+        </div>
+        ${k < 2 ? '<p class="fa-note">Para comparar, elige 2 o más.</p>' : ''}
+      ` : ''}
+    </section>
+  `;
+}
+
+function openSaved(a, ctx) {
+  st.runId++;
+  Object.assign(st, {
+    stage: 'done',
+    file: { fromHistory: true, title: analysisTitle(a), name: a.fileName, savedAt: a.savedAt },
+    error: '',
+    progress: null,
+    extraction: { fields: a.sources || {}, warnings: a.warnings || [], year: a.year, pageCount: null },
+    form: { ...a.form },
+    quote: null,
+    fetching: false,
+    savedId: a.id,
+    priceAt: a.priceAt,
+  });
+  renderAnalisisView(ctx);
+  window.scrollTo({ top: 0, behavior: 'instant' });
+  if (a.priceAt && Date.now() - a.priceAt > 24 * 60 * 60 * 1000) {
+    ctx.showToast(`El precio es del ${fmtDay(a.priceAt)}: toca “Traer precio” para actualizarlo`);
+  }
+}
+
+function saveCurrent(ctx) {
+  const { appState } = ctx;
+  if (!st.form) return;
+  const { list, item } = upsertAnalysis(appState.financialAnalyses, {
+    id: st.savedId,
+    fileName: st.file?.fromHistory ? undefined : st.file?.name,
+    year: st.extraction?.year ?? null,
+    form: st.form,
+    priceAt: st.priceAt,
+    extraction: st.extraction,
+  });
+  const isUpdate = Boolean(st.savedId);
+  appState.financialAnalyses = list;
+  st.savedId = item.id;
+  if (st.file?.fromHistory) st.file.title = analysisTitle(item);
+  ctx.persistAndRender(isUpdate ? 'Cambios guardados' : `“${analysisTitle(item)}” guardado en el historial`);
+}
+
+function deleteIds(ids, ctx) {
+  const { appState } = ctx;
+  appState.financialAnalyses = removeAnalyses(appState.financialAnalyses, ids);
+  ids.forEach((id) => st.selected.delete(id));
+  if (st.savedId && ids.includes(st.savedId)) {
+    // El análisis abierto ya no existe: si venía del historial se cierra; si venía de un PDF queda sin guardar
+    if (st.file?.fromHistory) resetAnalysisState();
+    else st.savedId = null;
+  }
+}
+
+function bindHistoryEvents(ctx, saved) {
+  document.getElementById('fa-save')?.addEventListener('click', () => saveCurrent(ctx));
+  document.getElementById('fa-delete-one')?.addEventListener('click', () => {
+    const a = saved.find((x) => x.id === st.savedId);
+    if (!a || !confirm(`¿Borrar “${analysisTitle(a)}” del historial? No se puede deshacer.`)) return;
+    deleteIds([a.id], ctx);
+    ctx.persistAndRender('Análisis borrado del historial');
+  });
+
+  document.getElementById('fa-select-toggle')?.addEventListener('click', () => {
+    st.selecting = !st.selecting;
+    st.selected = new Set();
+    renderAnalisisView(ctx);
+  });
+  document.querySelectorAll('[data-hist-open]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const a = saved.find((x) => x.id === btn.dataset.histOpen);
+      if (!a) return;
+      const unsaved = st.stage === 'done' && !st.savedId;
+      if (unsaved && !confirm('Tienes un análisis sin guardar. ¿Abrir el del historial de todos modos?')) return;
+      openSaved(a, ctx);
+    });
+  });
+  document.querySelectorAll('[data-hist-check]').forEach((box) => {
+    box.addEventListener('change', () => {
+      if (box.checked) st.selected.add(box.dataset.histCheck);
+      else st.selected.delete(box.dataset.histCheck);
+      renderAnalisisView(ctx);
+      document.querySelector(`[data-hist-check="${box.dataset.histCheck}"]`)?.focus();
+    });
+  });
+  document.getElementById('fa-delete-selected')?.addEventListener('click', () => {
+    const ids = [...st.selected];
+    if (!ids.length) return;
+    if (!confirm(`¿Borrar ${ids.length === 1 ? '1 análisis' : `${ids.length} análisis`} del historial? No se puede deshacer.`)) return;
+    deleteIds(ids, ctx);
+    st.selecting = false;
+    ctx.persistAndRender(ids.length === 1 ? 'Análisis borrado' : `${ids.length} análisis borrados`);
+  });
+  document.getElementById('fa-compare')?.addEventListener('click', () => {
+    // En el orden de la lista (más recientes primero)
+    const ids = saved.filter((a) => st.selected.has(a.id)).map((a) => a.id);
+    if (ids.length < 2) return;
+    st.compareIds = ids;
+    renderAnalisisView(ctx);
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  });
+}
+
+/* =========================================================
+   COMPARAR
+   ========================================================= */
+function renderCompare(list, ctx) {
+  const { escapeHTML, appState } = ctx;
+  const cmp = compareAnalyses(list, appState.marketSettings?.usdMxn);
+  return `
+    <section class="card">
+      <div class="section-head">
+        <h2 class="section-title">⚖️ Comparación (${cmp.columns.length} empresas)</h2>
+        <button id="fa-compare-back" class="link-btn" type="button">← Volver</button>
+      </div>
+      <div class="fa-compare-scroll" tabindex="0" role="region" aria-label="Tabla de comparación (se desliza de lado)">
+        <table class="fa-compare">
+          <thead>
+            <tr>
+              <th scope="col">Razón</th>
+              ${cmp.columns.map((c) => `<th scope="col">${escapeHTML(c.title)}${c.year ? `<span>${c.year}</span>` : ''}</th>`).join('')}
+            </tr>
+          </thead>
+          <tbody>
+            ${cmp.rows.map((r) => `
+              <tr data-row="${r.id}">
+                <th scope="row">${escapeHTML(r.label)}</th>
+                ${r.cells.map((c) => `<td class="fa-cell is-${c.verdict} ${c.best ? 'is-best' : ''}">${escapeHTML(c.display)}${c.best ? ' <span class="fa-star" aria-label="la mejor">★</span>' : ''}</td>`).join('')}
+              </tr>
+            `).join('')}
+            <tr class="fa-compare-total" data-row="total">
+              <th scope="row">Conclusión</th>
+              ${cmp.columns.map((c) => `<td class="fa-cell is-${c.summary.overall}">${c.summary.overall === 'na' ? 'Faltan datos' : `${VERDICT_LABEL[c.summary.overall]}<span>${Math.round(c.summary.score * 100)}/100</span>`}</td>`).join('')}
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="fa-note">★ = la mejor de la comparación en esa razón. Verde: bueno · amarillo: regular · rojo: malo.</p>
+    </section>
+
+    ${cmp.insights.length ? `
+      <section class="card">
+        <h2 class="section-title">Resumen</h2>
+        <ul class="fa-insights">${cmp.insights.map((t) => `<li>${escapeHTML(t)}</li>`).join('')}</ul>
+      </section>
+    ` : ''}
+
+    <p class="fa-disclaimer">
+      Compara empresas del mismo sector: un banco y un supermercado siempre van a salir distintos.
+      Cada empresa usa el precio con el que la guardaste. Esto no es una recomendación de inversión.
+    </p>
+  `;
 }
