@@ -1337,7 +1337,7 @@ async function fetchCryptoQuote(ticker) {
  * 2. Twelve Data (EE. UU. y BMV en planes superiores)
  * 3. Finnhub (EE. UU. en USD convertido a MXN)
  */
-async function fetchEquityQuote(ticker, currency, marketSettings = {}) {
+export async function fetchEquityQuote(ticker, currency, marketSettings = {}) {
   const clean = normalizeTicker(ticker);
   const proxyBase = normalizeProxyBaseUrl(marketSettings?.sicProxyUrl);
   const finnhubKey = String(marketSettings?.finnhubKey || '').trim();

@@ -77,6 +77,7 @@ const LAZY_VIEWS = {
   extra: () => import('./views-extra.js'),
   yield: () => import('./views-yield.js'),
   inv: () => import('./views-investments.js'),
+  analysis: () => import('./views-analysis.js'),
 };
 const TAB_VIEW = {
   registro: 'extra',
@@ -86,6 +87,7 @@ const TAB_VIEW = {
   informes: 'extra',
   rendimientos: 'yield',
   inversiones: 'inv',
+  analisis: 'analysis',
 };
 const loadedViews = {};
 const loadingViews = {};
@@ -872,6 +874,8 @@ function renderUncached() {
   els.drawerItems.forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.drawerTab === ui.tab);
   });
+  // En Análisis financiero no hay nada que agregar con el botón +
+  els.fab.classList.toggle('hidden', ui.tab === 'analisis');
 
   // Badges: asientos por revisar, alertas vencidas/próximas, inversiones, tareas
   const pendingReviewCount = appState.transactions.filter((t) => (t.reviewStatus || 'pending') !== 'reviewed').length;
@@ -923,6 +927,7 @@ function renderUncached() {
     inversiones: ['Inversiones', 'Portafolio, alertas de precio y reporte'],
     rendimientos: ['Cuentas que rinden', 'Mercado Pago, DiDi, Nu y más'],
     metas: ['Metas de ahorro', 'Cuánto apartar y si vas a tiempo'],
+    analisis: ['Análisis financiero', 'Razones de una empresa desde su PDF'],
     tareas: ['Tareas', 'Pendientes y recordatorios'],
   };
   const [title, subtitle] = titles[ui.tab] || titles.resumen;
@@ -964,6 +969,7 @@ function renderUncached() {
   else if (ui.tab === 'inversiones') loadedViews.inv.renderInversiones();
   else if (ui.tab === 'rendimientos') loadedViews.yield.renderRendimientosView(ctx);
   else if (ui.tab === 'metas') renderMetasView(ctx);
+  else if (ui.tab === 'analisis') loadedViews.analysis.renderAnalisisView(ctx);
   else if (ui.tab === 'tareas') renderTareas();
 }
 

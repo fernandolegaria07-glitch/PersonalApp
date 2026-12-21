@@ -11,6 +11,7 @@ const SECTIONS = [
   ['rendimientos', 'Cuentas que rinden', 'Cuenta que rinde'],
   ['metas', 'Metas de ahorro', 'Nueva meta'],
   ['tareas', 'Tareas', 'tareas'],
+  ['analisis', 'Análisis financiero', 'Cargar documento'],
   ['resumen', 'Resumen', 'PATRIMONIO TOTAL'],
 ];
 
