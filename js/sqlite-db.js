@@ -453,6 +453,7 @@ export function writeStateToDatabase(db, state) {
     stmtSet.run(['yieldOffers', JSON.stringify(Array.isArray(state.yieldOffers) ? state.yieldOffers : [])]);
     if (state.security) stmtSet.run(['security', JSON.stringify(state.security)]);
     stmtSet.run(['savingsGoals', JSON.stringify(Array.isArray(state.savingsGoals) ? state.savingsGoals : [])]);
+    stmtSet.run(['financialAnalyses', JSON.stringify(Array.isArray(state.financialAnalyses) ? state.financialAnalyses : [])]);
     if (state.yieldTax) stmtSet.run(['yieldTax', JSON.stringify(state.yieldTax)]);
     stmtSet.run(['marketSettings', JSON.stringify(state.marketSettings || {})]);
     stmtSet.free();
@@ -1046,6 +1047,7 @@ export function readStateFromDatabase(db) {
     yieldOffers: Array.isArray(settingsMap.yieldOffers) ? settingsMap.yieldOffers : [],
     security: settingsMap.security || null,
     savingsGoals: Array.isArray(settingsMap.savingsGoals) ? settingsMap.savingsGoals : [],
+    financialAnalyses: Array.isArray(settingsMap.financialAnalyses) ? settingsMap.financialAnalyses : [],
     yieldTax: settingsMap.yieldTax || null,
     marketSettings: settingsMap.marketSettings || {},
     accounts,

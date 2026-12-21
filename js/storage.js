@@ -9,6 +9,7 @@ import { migrateInvestmentLots } from './investments.js';
 import { isYieldAccount, ensureYieldIncomeAccount } from './yield-accounts.js';
 import { normalizeOffers } from './yield-compare.js';
 import { normalizeGoals } from './savings-goals.js';
+import { normalizeAnalyses } from './financial-history.js';
 import { normalizeYieldTax } from './yield-tax.js';
 import {
   getDefaultSecurity,
@@ -130,6 +131,7 @@ export function getInitialState() {
     simpleMode: false, // true: textos sin términos contables (Entró / Salió / Te queda)
     yieldOffers: [], // Comparador: apps que quieres comparar sin tener cuenta (paso 6)
     savingsGoals: [], // Metas de ahorro, en orden de prioridad (paso 7)
+    financialAnalyses: [], // Análisis financieros guardados (solo los números, nunca el PDF)
     yieldTax: normalizeYieldTax(null), // ISR de rendimientos: inflación propia por año y tasa marginal (paso 9)
     security: getDefaultSecurity(), // PIN y recordatorio de respaldo (paso 8). No viaja en los respaldos.
     accounts: structuredClone(DEFAULT_ACCOUNTS),
@@ -411,6 +413,7 @@ export function sanitizeState(raw) {
     simpleMode: raw.simpleMode === true,
     yieldOffers: normalizeOffers(raw.yieldOffers),
     savingsGoals: normalizeGoals(raw.savingsGoals),
+    financialAnalyses: normalizeAnalyses(raw.financialAnalyses),
     yieldTax: normalizeYieldTax(raw.yieldTax),
     security: normalizeSecurity(raw.security),
     accounts,
@@ -465,6 +468,7 @@ function buildBackupSummary(sanitized, exportedAt = null) {
     closedPeriods: sanitized.closedPeriods.length,
     investments: sanitized.investments.length,
     tasks: sanitized.tasks.length,
+    financialAnalyses: sanitized.financialAnalyses.length,
     exportedAt,
   };
 }

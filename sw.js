@@ -1,4 +1,4 @@
-const CACHE_NAME = 'balancet-cache-v35';
+const CACHE_NAME = 'balancet-cache-v36';
 const ASSETS = [
   './',
   './index.html',
@@ -28,6 +28,7 @@ const ASSETS = [
   './js/views-investments.js',
   './js/views-analysis.js',
   './js/financial-analysis.js',
+  './js/financial-history.js',
   './js/pdf-text.js',
   './vendor/pdfjs/pdf.min.mjs',
   './vendor/pdfjs/pdf.worker.min.mjs',
