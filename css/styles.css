@@ -3288,3 +3288,35 @@ body.is-locked .drawer-backdrop { visibility: hidden; }
 .fa-compare th[scope="row"] { white-space: normal; min-width: 86px; max-width: 104px; line-height: 1.25; font-size: 12.5px; padding-left: 0; }
 .fa-compare td { padding: 8px 9px; }
 .fa-compare thead th:not(:first-child) { white-space: normal; min-width: 84px; max-width: 120px; }
+
+/* ===== Análisis financiero: datos dudosos, informativos y desplegable de datos ===== */
+.fa-verdict.is-info { background: var(--surface-2); color: var(--text-secondary); border: 1px dashed var(--border); }
+.fa-verdict.is-revisar { background: var(--red-soft); color: var(--red); border: 1px dashed var(--red); }
+.fa-cell.is-info { color: var(--text-secondary); }
+.fa-cell.is-revisar { color: var(--red); font-style: italic; }
+.fa-ratio.is-revisar { border: 1px dashed var(--red); }
+.fa-ratio.is-revisar .fa-ratio-value { color: var(--red); }
+.fa-ratio-note {
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--amber-soft);
+  color: var(--text);
+  font-size: 0.8rem;
+  line-height: 1.4;
+}
+.fa-field-warn { margin-top: 4px; font-size: 0.78rem; color: var(--red); line-height: 1.35; }
+.input.is-invalid { border-color: var(--red); box-shadow: 0 0 0 1px var(--red) inset; }
+.fa-data > summary.fa-data-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  list-style: none;
+  margin-bottom: 4px;
+}
+.fa-data > summary.fa-data-summary::-webkit-details-marker { display: none; }
+.fa-data > summary.fa-data-summary .section-title::after { content: ' ▾'; color: var(--text-muted); }
+.fa-data:not([open]) > summary.fa-data-summary .section-title::after { content: ' ▸'; }
+.fa-data:not([open]) > summary.fa-data-summary { margin-bottom: 0; }
