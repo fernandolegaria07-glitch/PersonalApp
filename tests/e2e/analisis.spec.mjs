@@ -146,3 +146,37 @@ test('sin proxy configurado, "Traer precio" explica qué hacer', async ({ page }
   await page.click('#fa-fetch-price');
   await expect(page.locator('#fa-quote-note')).toContainText(/proxy SIC|No encontré|No pude/);
 });
+
+test('un dato que no cuadra sale como "Revisar dato", con aviso, y se corrige en el desplegable', async ({ page }) => {
+  await openApp(page);
+  await goTab(page, 'analisis');
+  await loadPdf(page, EN_PDF);
+  await analyze(page);
+  const data = page.locator('#fa-data');
+  await expect(data).toHaveAttribute('open', '');
+  await expect(data.locator('> summary')).toContainText('Datos extraídos del PDF');
+  await expect(page.locator('#fa-inconsistent')).toHaveCount(0);
+  const goodGross = await page.locator('#fa-f-grossProfit').inputValue();
+
+  // Como en el 10-K de NVIDIA: el % del margen bruto (71.1) leído como si fueran millones
+  await page.fill('#fa-f-grossProfit', '71.1');
+  await expect(card(page, 'gross').locator('.fa-verdict')).toHaveText('Revisar dato');
+  await expect(card(page, 'gross').locator('.fa-ratio-value')).toHaveText('Revisar');
+  await expect(page.locator('#fa-inconsistent')).toContainText('utilidad bruta');
+  await expect(page.locator('[data-warn="grossProfit"]')).toBeVisible();
+  await expect(page.locator('.fa-counts')).toContainText('1 por revisar');
+
+  await page.fill('#fa-f-grossProfit', goodGross);
+  await expect(card(page, 'gross').locator('.fa-verdict')).not.toHaveText('Revisar dato');
+  await expect(page.locator('#fa-inconsistent')).toHaveCount(0);
+  await expect(page.locator('[data-warn="grossProfit"]')).toBeHidden();
+
+  // Sin dividendo: informativo, no "Sin dato"
+  await page.fill('#fa-dividend', '0');
+  await page.fill('#fa-price', '100');
+  await expect(card(page, 'dy').locator('.fa-verdict')).toHaveText('Informativo');
+
+  // Se puede plegar
+  await data.locator('> summary').click();
+  await expect(page.locator('#fa-f-revenue')).toBeHidden();
+});

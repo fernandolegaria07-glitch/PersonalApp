@@ -25,10 +25,10 @@ test('números de estados financieros', () => {
 });
 
 test('renglón: concepto, columna de nota y signos de pesos', () => {
-  assert.deepEqual(splitLine('Ventas netas 20 950,000 875,000'), { label: 'Ventas netas', values: [950000, 875000] });
-  assert.deepEqual(splitLine('Net income $ 108,700 $ 89,569'), { label: 'Net income', values: [108700, 89569] });
-  assert.deepEqual(splitLine('Costo de ventas ( 722,000 ) (665,000)'), { label: 'Costo de ventas', values: [-722000, -665000] });
-  assert.deepEqual(splitLine('Utilidad por acción básica (pesos) 2.73 2.51'), { label: 'Utilidad por acción básica (pesos)', values: [2.73, 2.51] });
+  assert.deepEqual(splitLine('Ventas netas 20 950,000 875,000'), { label: 'Ventas netas', values: [950000, 875000], percent: false });
+  assert.deepEqual(splitLine('Net income $ 108,700 $ 89,569'), { label: 'Net income', values: [108700, 89569], percent: false });
+  assert.deepEqual(splitLine('Costo de ventas ( 722,000 ) (665,000)'), { label: 'Costo de ventas', values: [-722000, -665000], percent: false });
+  assert.deepEqual(splitLine('Utilidad por acción básica (pesos) 2.73 2.51'), { label: 'Utilidad por acción básica (pesos)', values: [2.73, 2.51], percent: false });
 });
 
 test('columnas de viejo a nuevo: toma la del año más reciente', () => {
@@ -125,7 +125,7 @@ test('casos malos: pérdidas, capital negativo, mucha deuda, dividendo mayor a l
   assert.equal(loss.pe.verdict, 'malo');
   assert.equal(loss.net.verdict, 'malo');
   assert.equal(loss.de.verdict, 'malo'); // 3x
-  assert.equal(loss.dy.verdict, 'na'); // sin dividendo capturado
+  assert.equal(loss.dy.verdict, 'info'); // sin dividendo capturado: informativo, no resta
   const neg = byId(computeRatios({ revenue: 1000, netIncome: 100, equity: -200, debt: 300, sharesOutstanding: 100 }, { price: 10 }));
   assert.equal(neg.roe.display, 'No aplica');
   assert.equal(neg.pbv.display, 'Negativo');

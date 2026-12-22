@@ -3,7 +3,7 @@
  * comparación de varias empresas lado a lado. Cálculo puro, sin pantalla.
  *
  * Un análisis guardado = {
- *   id, savedAt, updatedAt, fileName, year,
+ *   id, savedAt, updatedAt, fileName, year, periodEnd ('AAAA-MM-DD', cierre del ejercicio, o ''),
  *   form: { company, ticker, price, priceCurrency, dividend, unit, currency, revenue, ... } (texto, como en pantalla),
  *   priceAt: cuándo se puso el precio (ms) o null,
  *   sources: { revenue: { label, page, derived, isParent, items: [{ label, raw }] }, ... },
@@ -69,6 +69,7 @@ export function normalizeAnalyses(raw) {
       updatedAt: Number(a.updatedAt) || savedAt,
       fileName: str(a.fileName),
       year: a.year !== null && a.year !== '' && Number.isInteger(year) ? year : null,
+      periodEnd: /^\d{4}-\d{2}-\d{2}$/.test(String(a.periodEnd || '')) ? a.periodEnd : '',
       form,
       priceAt: Number(a.priceAt) || null,
       sources: normalizeSources(a.sources),
@@ -106,7 +107,7 @@ export function analysisTitle(a) {
 }
 
 /** Guarda (o actualiza si ya existe `id`) un análisis. Devuelve { list, item }. */
-export function upsertAnalysis(list, { id = null, fileName, year, form, priceAt, extraction, sources, warnings }, now = Date.now()) {
+export function upsertAnalysis(list, { id = null, fileName, year, periodEnd, form, priceAt, extraction, sources, warnings }, now = Date.now()) {
   const current = normalizeAnalyses(list);
   const existing = id ? current.find((a) => a.id === id) : null;
   const [item] = normalizeAnalyses([{
@@ -115,6 +116,7 @@ export function upsertAnalysis(list, { id = null, fileName, year, form, priceAt,
     updatedAt: now,
     fileName: fileName ?? existing?.fileName ?? '',
     year: year ?? existing?.year ?? null,
+    periodEnd: periodEnd || extraction?.periodEnd || existing?.periodEnd || '',
     form,
     priceAt: priceAt ?? null,
     sources: sources || (extraction ? sourcesFromExtraction(extraction) : existing?.sources),
@@ -176,8 +178,10 @@ export function formToInputs(form, usdMxn) {
 }
 
 /** Razones y conclusión de un formulario (de un análisis nuevo o guardado). */
-export function evaluateForm(form, usdMxn) {
+export function evaluateForm(form, usdMxn, { periodEnd = '', priceAt = null } = {}) {
   const { d, m, fxNote } = formToInputs(form, usdMxn);
+  // Fecha del precio: cuando se puso o se trajo; si no se sabe, hoy
+  if (m.price !== null) Object.assign(m, { periodEnd, priceDate: priceAt || Date.now() });
   const ratios = computeRatios(d, m);
   return { ratios, summary: summarizeVerdicts(ratios), fxNote };
 }
@@ -221,7 +225,7 @@ export const COMPARE_ROWS = [
  */
 export function compareAnalyses(analyses, usdMxn) {
   const columns = analyses.map((a) => {
-    const { ratios, summary } = evaluateForm(a.form, usdMxn);
+    const { ratios, summary } = evaluateForm(a.form, usdMxn, { periodEnd: a.periodEnd, priceAt: a.priceAt });
     return { id: a.id, title: analysisTitle(a), year: a.year, ratios: Object.fromEntries(ratios.map((r) => [r.id, r])), summary };
   });
 
@@ -230,7 +234,7 @@ export function compareAnalyses(analyses, usdMxn) {
     const cells = columns.map((c) => c.ratios[row.id]);
     const candidates = cells
       .map((r, i) => ({ r, i }))
-      .filter(({ r }) => r && r.verdict !== 'na' && Number.isFinite(r.value) && (!rule.valid || rule.valid(r)));
+      .filter(({ r }) => r && !['na', 'info', 'revisar'].includes(r.verdict) && Number.isFinite(r.value) && (!rule.valid || rule.valid(r)));
     let best = [];
     if (candidates.length >= 2) {
       const pick = rule.better === 'low' ? Math.min : Math.max;
@@ -282,5 +286,7 @@ function buildInsights(columns, rows) {
   }
   const losses = columns.filter((c) => c.ratios.net.verdict !== 'na' && c.ratios.net.value < 0).map((c) => c.title);
   if (losses.length) out.push(`${join(losses)} ${losses.length === 1 ? 'tuvo' : 'tuvieron'} pérdidas en el año.`);
+  const doubtful = columns.filter((c) => Object.values(c.ratios).some((r) => r.verdict === 'revisar')).map((c) => c.title);
+  if (doubtful.length) out.push(`Ojo: ${join(doubtful)} ${doubtful.length === 1 ? 'tiene' : 'tienen'} datos por revisar; sus márgenes no cuentan hasta que los corrijas.`);
   return out;
 }

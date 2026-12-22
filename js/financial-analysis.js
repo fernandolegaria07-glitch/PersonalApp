@@ -96,6 +96,7 @@ export function splitLine(line, columns = 0) {
     .replace(/\s+\)/g, ')')
     .replace(/\$\s+(?=[(\d-])/g, '$');
   let tokens = text.split(/\s+/).filter(Boolean);
+  const allTokens = tokens;
   // Texto pegado después de las cifras (menús o títulos de informes con diseño): se ignora
   let last = tokens.length - 1;
   while (last >= 0 && !(/\d/.test(tokens[last]) && isNumericToken(tokens[last])) && !DASH_ZERO.has(tokens[last])) last--;
@@ -112,7 +113,12 @@ export function splitLine(line, columns = 0) {
     const isNote = columns > 0 ? values.length === columns + 1 : rest.some((v) => Math.abs(v) >= 100);
     if (isNote) values = rest;
   }
-  return { label, values };
+  // ¿Las cifras son porcentajes? ("Revenue 100.0 % 100.0 %", "Margen 71.1%"). El % del concepto
+  // ("Senior notes 1.55% due 2028") no cuenta: solo el que aparece junto o después de las cifras.
+  const labelCount = label ? label.split(/\s+/).length : 0;
+  const percent = allTokens.slice(labelCount).some((tok) => tok.includes('%'))
+    || /(^|\s)[-−(]?\d[\d.,]*\)?\s*%\s*$/.test(label);
+  return { label, values, percent };
 }
 
 /** ¿El renglón es un encabezado de años? "2025 2024" -> [2025, 2024] */
@@ -263,6 +269,54 @@ function mergeContinuationLines(lines) {
   return out;
 }
 
+/**
+ * Tablas de porcentajes: "Consolidated Statements of Income expressed as a percentage of revenue",
+ * "como porcentaje de las ventas"... Tienen los mismos conceptos que el estado de resultados
+ * (Gross profit 71.1 75.0) pero son %: se marcan sus renglones para nunca tomarlos como montos.
+ */
+const PERCENT_TABLE_HEAD = /(as a percent(age)? of (total |net )?(revenues?|net sales|sales)|expressed as (a )?percent|percent(age)? of (total |net )?(revenues?|net sales|sales)|% of (total |net )?(revenues?|net sales|sales)|(como |en )?porcentaje (de|sobre) (los |las )?(ingresos|ventas)|% (de|sobre) (los |las )?(ingresos|ventas)|porcentajes? de ventas)/;
+const MONEY_TABLE_HEAD = /(in millions|in thousands|in billions|\$ in|en millones|en miles|millones de|miles de|\(millones|\(miles|\(millions|\(thousands)/;
+const REVENUE_LIKE = /^(total )?(net )?(revenues?|sales|ingresos( netos| totales)?|ventas( netas| totales)?)$/;
+
+function percentLines(lines, norm) {
+  const out = new Set();
+  let inPct = false;
+  for (let i = 0; i < lines.length; i++) {
+    const n = norm[i];
+    if (PERCENT_TABLE_HEAD.test(n)) inPct = true;
+    else if (inPct && MONEY_TABLE_HEAD.test(n)) inPct = false;
+    const { label, values, percent } = splitLine(lines[i]);
+    // "Revenue 100.0 100.0": un renglón de ingresos que vale exactamente 100 abre una tabla de %
+    if (!inPct && values.length && values.every((v) => v === 100) && REVENUE_LIKE.test(cleanLabel(label))) inPct = true;
+    if (inPct || percent) out.add(i);
+  }
+  return out;
+}
+
+const MONTHS = {
+  jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12,
+  ene: 1, abr: 4, ago: 8, dic: 12,
+  enero: 1, febrero: 2, marzo: 3, abril: 4, mayo: 5, junio: 6, julio: 7, agosto: 8, septiembre: 9, setiembre: 9, octubre: 10, noviembre: 11, diciembre: 12,
+};
+const MONTH_RE = '(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre|ene|abr|ago|dic)\\.?';
+const DATE_EN = new RegExp(`\\b${MONTH_RE} (\\d{1,2}),? (20\\d\\d)\\b`, 'g');
+const DATE_ES = new RegExp(`\\b(\\d{1,2}) de ${MONTH_RE},? (de |del )?(20\\d\\d)\\b`, 'g');
+
+/** Fechas de cierre que aparecen en un texto: "Jan 25, 2026", "31 de diciembre de 2025" -> ['2026-01-25', ...] */
+export function findPeriodDates(text) {
+  const out = [];
+  const iso = (y, m, d) => (m && d >= 1 && d <= 31 ? `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}` : null);
+  const month = (w) => MONTHS[w] || MONTHS[w.slice(0, 3)];
+  for (const mt of String(text).matchAll(DATE_EN)) out.push(iso(mt[3], month(mt[1]), Number(mt[2])));
+  for (const mt of String(text).matchAll(DATE_ES)) out.push(iso(mt[4], month(mt[2]), Number(mt[1])));
+  return out.filter(Boolean);
+}
+
+function pageUnit(head) {
+  for (const u of UNIT_PATTERNS) if (u.re.test(head)) return u.mult;
+  return null;
+}
+
 function prepPages(pages) {
   return (pages || []).map((p, idx) => {
     const lines = mergeContinuationLines((p.lines || []).map((l) => (typeof l === 'string' ? l : l.text || '')).filter((l) => l.trim()));
@@ -292,6 +346,9 @@ function prepPages(pages) {
       latestIndex,
       latestYear,
       columns,
+      unit: pageUnit(head), // la escala que declara el encabezado de esta tabla, si la dice
+      pct: percentLines(lines, norm),
+      dates: findPeriodDates(head),
     };
   });
 }
@@ -308,6 +365,7 @@ function findField(pp, key) {
   const found = [];
   for (const page of pp) {
     for (let i = 0; i < page.lines.length; i++) {
+      if (page.pct.has(i)) continue; // nunca un porcentaje como monto
       const { label, values } = splitLine(page.lines[i], page.columns);
       if (!label || !values.length) continue;
       const clean = cleanLabel(label);
@@ -330,7 +388,7 @@ function findField(pp, key) {
         } else if (Math.abs(v) < 10 && !Number.isInteger(v)) {
           score -= 40; // decimales chicos no son cifras en millones
         }
-        found.push({ value: v, values, label: label.trim(), page: page.num, score, line: i });
+        found.push({ value: v, values, label: label.trim(), page: page.num, score, line: i, unit: page.unit });
         break;
       }
     }
@@ -378,6 +436,17 @@ function detectYear(pp) {
   return [...freq.entries()].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0][0];
 }
 
+/** Fecha de cierre del ejercicio: la más repetida en los encabezados de los estados con el año más reciente. */
+function detectPeriodEnd(pp, year) {
+  if (!year) return null;
+  const freq = new Map();
+  for (const p of pp.filter((x) => x.isStatement)) {
+    for (const d of p.dates) if (d.startsWith(String(year))) freq.set(d, (freq.get(d) || 0) + 1);
+  }
+  if (!freq.size) return null;
+  return [...freq.entries()].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? 1 : -1))[0][0];
+}
+
 function extractDebt(pp, equityPage) {
   // La deuda se toma del balance: la página donde salió el capital contable y la anterior
   // (el balance suele ocupar dos hojas: activos y luego pasivos + capital).
@@ -388,6 +457,7 @@ function extractDebt(pp, equityPage) {
   const seen = new Set();
   for (const page of pagesToScan) {
     page.lines.forEach((line, i) => {
+      if (page.pct.has(i)) return;
       const { label, values } = splitLine(line, page.columns);
       if (!label || !values.length) return;
       const clean = cleanLabel(label);
@@ -398,10 +468,32 @@ function extractDebt(pp, equityPage) {
       const key = `${clean}|${value}`;
       if (seen.has(key)) return;
       seen.add(key);
-      items.push({ label: label.trim(), value: Math.abs(value), page: page.num, line: i });
+      items.push({ label: label.trim(), value: Math.abs(value), page: page.num, line: i, unit: page.unit });
     });
   }
   return items;
+}
+
+/**
+ * ¿Una utilidad intermedia (bruta, de operación o antes de impuestos) es imposible frente a los
+ * ingresos y la utilidad neta? Devuelve el motivo o null. Detecta porcentajes o cifras en otra
+ * escala leídos como montos: "71.1" de utilidad bruta con ingresos de 215,938 millones.
+ */
+export function intermediateProblem(key, value, revenue, netIncome) {
+  if (!Number.isFinite(value) || !Number.isFinite(revenue) || revenue <= 0) return null;
+  const v = Math.abs(value);
+  const n = Number.isFinite(netIncome) ? netIncome : null;
+  // Mil veces más chica que los ingresos mientras la utilidad neta sí es de un tamaño normal
+  if (v < revenue * 0.001 && n !== null && Math.abs(n) > revenue * 0.01) return 'escala';
+  if (key === 'grossProfit' || key === 'operatingIncome') {
+    if (value > revenue * 1.02) return 'mayor';
+  }
+  // Mucho menor que la utilidad neta, con ganancias: la utilidad no puede crecer tanto hacia abajo
+  if (n !== null && n > 0 && value > 0) {
+    const limit = key === 'grossProfit' ? 0.5 : 0.2;
+    if (value < n * limit) return 'menor';
+  }
+  return null;
 }
 
 export const FIELD_LABELS = {
@@ -427,54 +519,80 @@ export function extractFinancialData(pages) {
   const unit = detectUnits(pp);
   const currency = detectCurrency(pp, language);
   const year = detectYear(pp);
+  const periodEnd = detectPeriodEnd(pp, year);
   const warnings = [];
   const fields = {};
-  const take = (key) => {
-    const list = findField(pp, key);
-    if (!list.length) return null;
-    const best = list[0];
-    return { ...best, alternatives: list.slice(1, 4).map((a) => ({ value: a.value, label: a.label, page: a.page })) };
+  // Cada cifra se escala con la unidad que declara su propia página ("in millions"); si la página
+  // no la dice, con la unidad general del documento.
+  const scaleOf = (f) => f.unit || unit;
+  const scaledCand = (f) => ({ ...f, raw: f.value, value: f.value * scaleOf(f) });
+  const takeAll = (key) => findField(pp, key).map(scaledCand);
+  const pack = (list, i = 0) => {
+    if (!list.length || !list[i]) return null;
+    const best = list[i];
+    return { ...best, alternatives: list.filter((_, j) => j !== i).slice(0, 3).map((a) => ({ value: a.value, label: a.label, page: a.page })) };
   };
-  const scaled = (f) => (f ? { ...f, raw: f.value, value: f.value * unit } : null);
+  const take = (key) => pack(takeAll(key));
+  const takeRaw = (key) => pack(findField(pp, key)); // por acción o número de acciones: sin escalar
 
-  fields.revenue = scaled(take('revenue'));
-  const cost = scaled(take('costOfSales'));
-  fields.grossProfit = scaled(take('grossProfit'));
-  if (!fields.grossProfit && fields.revenue && cost) {
-    fields.grossProfit = {
-      value: fields.revenue.value - Math.abs(cost.value),
-      label: 'Calculada: ingresos − costo de ventas',
-      page: cost.page,
-      derived: true,
-    };
-  }
-  fields.operatingIncome = scaled(take('operatingIncome'));
-  fields.pretaxIncome = scaled(take('pretaxIncome'));
+  fields.revenue = take('revenue');
   const parentNI = take('netIncomeParent');
   const totalNI = take('netIncome');
-  fields.netIncome = scaled(parentNI || totalNI);
+  fields.netIncome = parentNI || totalNI;
   if (fields.netIncome) fields.netIncome.isParent = Boolean(parentNI);
+
+  // Utilidad bruta, de operación y antes de impuestos: de los renglones encontrados se usa el primero
+  // que cuadra en magnitud con los ingresos y la utilidad neta (nunca "71.1" frente a 215,938 millones).
+  const rev = fields.revenue?.value;
+  const net = fields.netIncome?.value;
+  const rejected = [];
+  const takeConsistent = (key) => {
+    const list = takeAll(key);
+    const idx = list.findIndex((c) => !intermediateProblem(key, c.value, rev, net));
+    if (list.length && idx !== 0) rejected.push({ key, value: list[0].raw, page: list[0].page });
+    return idx >= 0 ? pack(list, idx) : null;
+  };
+  fields.grossProfit = takeConsistent('grossProfit');
+  if (!fields.grossProfit && fields.revenue) {
+    // Sin utilidad bruta confiable: ingresos − costo de ventas (si el costo también cuadra)
+    const cost = takeAll('costOfSales').find((c) => Math.abs(c.value) < Math.abs(rev) && Math.abs(c.value) > Math.abs(rev) * 0.001);
+    if (cost) {
+      fields.grossProfit = {
+        value: rev - Math.abs(cost.value),
+        label: 'Calculada: ingresos − costo de ventas',
+        page: cost.page,
+        derived: true,
+      };
+      const i = rejected.findIndex((r) => r.key === 'grossProfit');
+      if (i >= 0) rejected.splice(i, 1);
+    }
+  }
+  fields.operatingIncome = takeConsistent('operatingIncome');
+  fields.pretaxIncome = takeConsistent('pretaxIncome');
+  for (const r of rejected) {
+    warnings.push(`Descarté “${FIELD_LABELS[r.key]}” = ${r.value} (página ${r.page}): no cuadra con los ingresos y la utilidad neta, seguramente es un porcentaje u otra tabla. ${fields[r.key] ? 'Usé otro renglón que sí cuadra; revísalo.' : 'Escríbela a mano en “Datos extraídos del PDF”.'}`);
+  }
   const parentEq = take('equityParent');
   const totalEq = take('equity');
   // Si la utilidad es la de la controladora, el capital también (para que el ROE compare lo mismo)
   const eq = (parentNI && parentEq) ? parentEq : (totalEq || parentEq);
-  fields.equity = scaled(eq);
+  fields.equity = eq;
   if (fields.equity) fields.equity.isParent = eq === parentEq;
 
-  const debtItems = extractDebt(pp, eq?.page).map((d) => ({ ...d, raw: d.value, value: d.value * unit }));
+  const debtItems = extractDebt(pp, eq?.page).map((d) => ({ ...d, raw: d.value, value: d.value * (d.unit || unit) }));
   fields.debt = debtItems.length
     ? { value: debtItems.reduce((s, d) => s + d.value, 0), items: debtItems, label: `Suma de ${debtItems.length} ${debtItems.length === 1 ? 'renglón' : 'renglones'} del balance`, page: debtItems[0].page }
     : null;
 
-  fields.eps = take('eps'); // la UPA viene en pesos/dólares por acción: no se escala
-  const dps = take('dividendPerShare');
+  fields.eps = takeRaw('eps'); // la UPA viene en pesos/dólares por acción: no se escala
+  const dps = takeRaw('dividendPerShare');
   fields.dividendPerShare = dps && Math.abs(dps.value) < 10000 ? dps : null;
-  const sharesRaw = take('sharesOutstanding');
+  const sharesRaw = takeRaw('sharesOutstanding');
   if (sharesRaw) {
     fields.sharesOutstanding = {
       ...sharesRaw,
       raw: sharesRaw.value,
-      value: resolveShares(sharesRaw.value, fields.netIncome?.value, fields.eps?.value, unit),
+      value: resolveShares(sharesRaw.value, fields.netIncome?.value, fields.eps?.value, sharesRaw.unit || unit),
     };
   } else if (fields.netIncome && fields.eps && fields.eps.value) {
     fields.sharesOutstanding = {
@@ -509,6 +627,7 @@ export function extractFinancialData(pages) {
     currency,
     language,
     year,
+    periodEnd,
     warnings,
     pageCount: pp.length,
     statementPages: pp.filter((p) => p.isStatement).map((p) => p.num),
@@ -539,11 +658,30 @@ export function resolveShares(rawShares, netIncome, eps, unit) {
    RAZONES FINANCIERAS
    ========================================================= */
 
-export const VERDICT_LABEL = { bueno: 'Bueno', regular: 'Regular', malo: 'Malo', na: 'Sin dato' };
+export const VERDICT_LABEL = {
+  bueno: 'Bueno', regular: 'Regular', malo: 'Malo', na: 'Sin dato',
+  info: 'Informativo', // se muestra pero no suma ni resta al puntaje (p. ej. no paga dividendo)
+  revisar: 'Revisar dato', // el dato no cuadra con los demás: probablemente se leyó mal del PDF
+};
 
 const pct = (v) => `${(v * 100).toFixed(1)}%`;
 const times = (v) => `${v.toFixed(2)}x`;
 const finite = (v) => typeof v === 'number' && Number.isFinite(v);
+
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+/** Meses completos entre el cierre del ejercicio y la fecha del precio (null si falta alguno). */
+export function periodLagMonths(periodEnd, priceDate) {
+  if (!ISO_DATE.test(String(periodEnd || '')) || !Number.isFinite(Number(priceDate))) return null;
+  const [y, mo, da] = periodEnd.split('-').map(Number);
+  const p = new Date(Number(priceDate));
+  let months = (p.getFullYear() - y) * 12 + (p.getMonth() + 1 - mo);
+  if (p.getDate() < da) months -= 1;
+  return Math.max(0, months);
+}
+function fmtPeriod(iso) {
+  const [y, mo, da] = iso.split('-').map(Number);
+  return new Date(y, mo - 1, da).toLocaleDateString('es-MX', { day: 'numeric', month: 'short', year: 'numeric' });
+}
 
 /** Cantidades grandes en corto: $1.2 M, $3.45 mil M (miles de millones). */
 export function formatBigMoney(n, currency = 'MXN') {
@@ -569,7 +707,8 @@ function setVerdict(r, v, text) {
 /**
  * Calcula las 9 razones. `d` = cifras ya confirmadas, en unidades (no millones):
  * { revenue, grossProfit, operatingIncome, pretaxIncome, netIncome, equity, debt, sharesOutstanding, eps }
- * `m` = { price, dividendPerShare, currency } en la misma moneda que los estados financieros.
+ * `m` = { price, dividendPerShare, currency } en la misma moneda que los estados financieros,
+ *       y opcionales periodEnd ('AAAA-MM-DD', cierre del ejercicio) y priceDate (ms, fecha del precio).
  */
 export function computeRatios(d = {}, m = {}) {
   const cur = m.currency || 'MXN';
@@ -602,6 +741,16 @@ export function computeRatios(d = {}, m = {}) {
       else if (r.value <= 20) setVerdict(r, 'bueno', 'Precio razonable: está en el rango normal del mercado (de 10x a 20x).');
       else if (r.value <= 30) setVerdict(r, 'regular', 'Algo cara: el mercado ya cuenta con que crezca. Solo conviene si sus utilidades siguen subiendo.');
       else setVerdict(r, 'malo', 'Muy cara: pagas más de 30 veces lo que gana al año. Hay poco margen si decepciona.');
+      const lag = periodLagMonths(m.periodEnd, m.priceDate);
+      if (lag !== null && lag >= 6) {
+        const years = Math.floor(lag / 12);
+        const months = lag % 12;
+        const span = [
+          years ? (years === 1 ? 'un año' : `${years} años`) : '',
+          months ? `${months} ${months === 1 ? 'mes' : 'meses'}` : '',
+        ].filter(Boolean).join(' y ');
+        r.note = `Entre el cierre del ejercicio (${fmtPeriod(m.periodEnd)}) y la fecha del precio pasaron ${span}. Este P/U usa la UPA de ese año: puede ser distinto del P/U actual (TTM, últimos 12 meses) que ves en GBM+ u otras páginas.`;
+      }
     }
     out.push(r);
   }
@@ -615,6 +764,8 @@ export function computeRatios(d = {}, m = {}) {
     if (!price || bvps === null) {
       Object.assign(r, na(!price ? 'Falta el precio de la acción.' : 'Falta el capital contable o las acciones en circulación.'));
     } else {
+      const roe = finite(d.netIncome) && finite(d.equity) && d.equity > 0 ? d.netIncome / d.equity : null;
+      const de = finite(d.debt) && finite(d.equity) && d.equity > 0 ? d.debt / d.equity : null;
       r.value = price / bvps;
       r.display = bvps <= 0 ? 'Negativo' : times(r.value);
       r.substituted = `${money(price)} ÷ ${money(bvps)} = ${r.display}`;
@@ -624,6 +775,11 @@ export function computeRatios(d = {}, m = {}) {
       else if (r.value <= 3) setVerdict(r, 'bueno', 'Precio razonable respecto a su valor contable (de 1x a 3x).');
       else if (r.value <= 5) setVerdict(r, 'regular', 'El mercado paga bastante sobre su valor contable. Se justifica solo si su ROE es alto.');
       else setVerdict(r, 'malo', 'Muy por encima de su valor en libros: el precio depende de que siga siendo muy rentable.');
+      // Empresas con pocos activos físicos (software, chips, marcas) y muy rentables siempre cotizan
+      // muy arriba de su valor en libros: ahí un P/VL alto no es señal de alarma.
+      if (bvps > 0 && r.value > 3 && roe !== null && roe > 0.25 && de !== null && de < 0.5) {
+        setVerdict(r, 'regular', `P/VL alto, pero con un ROE de ${pct(roe)} y poca deuda (${times(de)}) es normal: en empresas con pocos activos físicos (tecnología, software, marcas) el valor está en lo que ganan, no en su contabilidad. Depende del sector: compáralo con empresas parecidas.`);
+      }
     }
     out.push(r);
   }
@@ -678,14 +834,21 @@ export function computeRatios(d = {}, m = {}) {
       id: 'dy', group: 'valuacion', name: 'Rendimiento por dividendo', formula: 'Dividendo anual por acción ÷ Precio de la acción',
       what: 'Qué porcentaje del precio te regresa la empresa cada año en efectivo como dividendo.',
     };
-    if (!price || dps === null) {
-      Object.assign(r, na(!price ? 'Falta el precio de la acción.' : 'Falta el dividendo anual por acción (si no paga, escribe 0).'));
+    if (!price) {
+      Object.assign(r, na('Falta el precio de la acción.'));
+    } else if (dps === null || dps <= 0) {
+      // No pagar dividendo no es malo (las empresas que crecen reinvierten): no cuenta para el puntaje
+      r.value = dps === null ? null : 0;
+      r.display = dps === null ? '—' : '0.0%';
+      if (dps !== null) r.substituted = `${money(0)} ÷ ${money(price)} = 0.0%`;
+      setVerdict(r, 'info', dps === null
+        ? 'No escribiste dividendo. Si la empresa no paga, es normal en empresas que crecen: reinvierten sus utilidades. Es un dato informativo y no cuenta para el puntaje.'
+        : 'No paga dividendo: reinvierte sus utilidades, algo normal en empresas que crecen (solo ganas si sube el precio). Es un dato informativo y no cuenta para el puntaje.');
     } else {
       r.value = dps / price;
       r.display = pct(r.value);
       r.substituted = `${money(dps)} ÷ ${money(price)} = ${r.display}`;
-      if (dps <= 0) setVerdict(r, 'regular', 'No paga dividendo: reinvierte sus utilidades. Es normal en empresas que crecen; solo ganas si sube el precio.');
-      else if (r.value < 0.02) setVerdict(r, 'regular', 'Dividendo bajo (menos de 2%): la empresa reparte poco de su precio.');
+      if (r.value < 0.02) setVerdict(r, 'regular', 'Dividendo bajo (menos de 2%): la empresa reparte poco de su precio.');
       else if (r.value <= 0.06) setVerdict(r, 'bueno', 'Buen dividendo (de 2% a 6%): te da un ingreso constante además de lo que gane el precio.');
       else if (r.value <= 0.10) setVerdict(r, 'regular', 'Dividendo alto. Revisa que su utilidad alcance para pagarlo; a veces sube solo porque el precio cayó.');
       else setVerdict(r, 'malo', 'Dividendo demasiado alto (más de 10%): suele ser señal de que el precio se desplomó o de un pago que no se va a repetir.');
@@ -748,8 +911,18 @@ export function computeRatios(d = {}, m = {}) {
   for (const mg of margins) {
     const r = { id: mg.id, group: 'margenes', name: mg.name, formula: mg.formula, what: mg.what };
     const v = d[mg.key];
+    const problem = mg.key === 'netIncome' || !rev ? null : intermediateProblem(mg.key, v, rev, d.netIncome);
     if (!rev || !finite(v)) {
       Object.assign(r, na(!rev ? 'Faltan los ingresos.' : `Falta ${mg.field}.`));
+    } else if (problem) {
+      // Dato imposible (p. ej. un % leído como monto): no se califica ni cuenta para el puntaje
+      r.value = null;
+      r.display = 'Revisar';
+      r.substituted = `${money(v)} ÷ ${money(rev)}`;
+      const why = problem === 'mayor'
+        ? `es mayor que los ingresos (${money(rev)})`
+        : `no cuadra con los ingresos (${money(rev)}) y la utilidad neta (${money(d.netIncome)})`;
+      setVerdict(r, 'revisar', `${mg.field[0].toUpperCase()}${mg.field.slice(1)} (${money(v)}) ${why}: seguramente se leyó mal del PDF, por ejemplo un porcentaje en lugar de un monto. Corrígela en “Datos extraídos del PDF”. Mientras, esta razón no cuenta para el puntaje.`);
     } else {
       r.value = v / rev;
       r.display = pct(r.value);
@@ -767,7 +940,8 @@ export function computeRatios(d = {}, m = {}) {
 
 /** Conclusión general a partir de los veredictos. */
 export function summarizeVerdicts(ratios) {
-  const counts = { bueno: 0, regular: 0, malo: 0, na: 0 };
+  // Solo bueno/regular/malo cuentan para el puntaje; sin dato, informativo y "revisar" no.
+  const counts = { bueno: 0, regular: 0, malo: 0, na: 0, info: 0, revisar: 0 };
   ratios.forEach((r) => { counts[r.verdict] = (counts[r.verdict] || 0) + 1; });
   const rated = counts.bueno + counts.regular + counts.malo;
   const score = rated ? (counts.bueno * 2 + counts.regular) / (rated * 2) : null;

@@ -4,7 +4,7 @@
  * El PDF no se guarda ni sale del teléfono; solo el precio de la acción se descarga (con tu proxy SIC).
  * La lógica vive en financial-analysis.js y la lectura del PDF en pdf-text.js.
  */
-import { extractFinancialData, FIELD_LABELS, VERDICT_LABEL } from './financial-analysis.js';
+import { extractFinancialData, FIELD_LABELS, VERDICT_LABEL, intermediateProblem, parseUserNumber } from './financial-analysis.js';
 import {
   evaluateForm,
   formToInputs,
@@ -55,6 +55,11 @@ export function resetAnalysisState() {
     stage: 'empty', file: null, error: '', progress: null, extraction: null, form: null, quote: null,
     fetching: false, runId: st.runId + 1, savedId: null, priceAt: null,
   });
+}
+
+function fmtIsoDay(iso) {
+  const [y, m, d] = String(iso).split('-').map(Number);
+  return y && m && d ? `${d} ${MONTHS[m - 1]} ${y}` : '';
 }
 
 const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
@@ -208,7 +213,7 @@ function renderAnalysis(escapeHTML) {
     <section class="card">
       <div class="section-head">
         <h2 class="section-title">🏢 Empresa y precio</h2>
-        ${ex?.year ? `<span class="tag">Ejercicio ${ex.year}</span>` : ''}
+        ${ex?.year ? `<span class="tag">Ejercicio ${ex.year}${ex.periodEnd ? ` · cierre ${fmtIsoDay(ex.periodEnd)}` : ''}</span>` : ''}
       </div>
       <div class="form-group">
         <label class="form-label" for="fa-company">Nombre de la empresa (opcional)</label>
@@ -261,12 +266,12 @@ function renderAnalysis(escapeHTML) {
         : 'Se guardan los números y el precio, no el PDF. Luego lo abres, lo actualizas o lo comparas con otras empresas.'}</p>
     </section>
 
-    <section class="card">
-      <div class="section-head">
-        <h2 class="section-title">🧾 Datos del documento</h2>
+    <details class="card fa-data" id="fa-data" open>
+      <summary class="fa-data-summary">
+        <span class="section-title">🧾 Datos extraídos del PDF</span>
         <span class="tag">${found} de ${Object.keys(FIELD_LABELS).length} encontrados</span>
-      </div>
-      <p class="fa-note">Encontré estas cifras en el PDF. Si alguna está mal o falta, corrígela: el análisis se recalcula solo.</p>
+      </summary>
+      <p class="fa-note">Encontré estas cifras en el PDF. Si alguna está mal o falta, corrígela: el análisis se recalcula al instante.</p>
       <div class="fa-grid-2">
         <div class="form-group">
           <label class="form-label" for="fa-unit">Las cifras están en</label>
@@ -285,7 +290,7 @@ function renderAnalysis(escapeHTML) {
       ${MONEY_FIELDS.map((k) => renderFieldInput(k, escapeHTML)).join('')}
       ${renderFieldInput('sharesOutstanding', escapeHTML)}
       ${renderFieldInput('eps', escapeHTML)}
-    </section>
+    </details>
 
     <p class="fa-disclaimer">
       Los rangos de “bueno” y “malo” son generales: cada industria tiene los suyos (un supermercado siempre tiene márgenes bajos,
@@ -305,6 +310,30 @@ const FIELD_HINTS = {
   sharesOutstanding: 'Número de acciones, en millones.',
   eps: 'Utilidad por acción básica, en pesos o dólares por acción.',
 };
+
+const CHECKED_FIELDS = ['grossProfit', 'operatingIncome', 'pretaxIncome'];
+
+/** Marca en "Datos extraídos del PDF" las cifras que no cuadran con ingresos y utilidad neta. */
+function updateFieldWarnings() {
+  if (!st.form) return [];
+  const unit = Number(st.form.unit) || 1;
+  const num = (k) => { const v = parseUserNumber(st.form[k]); return v === null ? null : v * unit; };
+  const rev = num('revenue');
+  const net = num('netIncome');
+  const bad = [];
+  for (const key of CHECKED_FIELDS) {
+    const problem = rev && rev > 0 ? intermediateProblem(key, num(key), rev, net) : null;
+    const el = document.querySelector(`[data-warn="${key}"]`);
+    if (problem) bad.push(key);
+    if (!el) continue;
+    el.hidden = !problem;
+    el.textContent = problem
+      ? `⚠️ No cuadra: ${problem === 'mayor' ? 'es mayor que los ingresos' : 'es demasiado chica frente a los ingresos y la utilidad neta'}. ¿Se leyó un porcentaje? Revisa el estado de resultados.`
+      : '';
+    el.closest('.form-group')?.querySelector('input')?.classList.toggle('is-invalid', Boolean(problem));
+  }
+  return bad;
+}
 
 function renderFieldInput(key, escapeHTML) {
   const f = st.form;
@@ -334,6 +363,7 @@ function renderFieldInput(key, escapeHTML) {
       <label class="form-label" for="fa-f-${key}">${label}</label>
       <input id="fa-f-${key}" class="input num" type="text" inputmode="decimal" data-fa="${key}" value="${escapeHTML(f[key])}" placeholder="${placeholder}" />
       <div class="fa-source">${source}</div>
+      ${CHECKED_FIELDS.includes(key) ? `<div class="fa-field-warn" data-warn="${key}" hidden></div>` : ''}
       ${debtDetail}
     </div>
   `;
@@ -356,7 +386,11 @@ function renderResults(ctx) {
   const box = document.getElementById('fa-results');
   if (!box || !st.form) return;
   const { escapeHTML, appState } = ctx;
-  const { ratios, summary: sum, fxNote } = evaluateForm(st.form, appState.marketSettings?.usdMxn);
+  const { ratios, summary: sum, fxNote } = evaluateForm(st.form, appState.marketSettings?.usdMxn, {
+    periodEnd: st.extraction?.periodEnd || '',
+    priceAt: st.priceAt,
+  });
+  const badFields = updateFieldWarnings();
   const byId = Object.fromEntries(ratios.map((r) => [r.id, r]));
   const company = st.form.company.trim() || (st.form.ticker ? normalizeTicker(st.form.ticker) : 'La empresa');
 
@@ -374,10 +408,22 @@ function renderResults(ctx) {
         <span class="fa-verdict is-bueno">${sum.counts.bueno} buenas</span>
         <span class="fa-verdict is-regular">${sum.counts.regular} regulares</span>
         <span class="fa-verdict is-malo">${sum.counts.malo} malas</span>
+        ${sum.counts.info ? `<span class="fa-verdict is-info">${sum.counts.info} informativa${sum.counts.info === 1 ? '' : 's'}</span>` : ''}
+        ${sum.counts.revisar ? `<span class="fa-verdict is-revisar">${sum.counts.revisar} por revisar</span>` : ''}
         ${sum.counts.na ? `<span class="fa-verdict is-na">${sum.counts.na} sin dato</span>` : ''}
       </div>
+      ${sum.counts.info || sum.counts.revisar || sum.counts.na ? '<p class="fa-note">El puntaje solo cuenta las razones buenas, regulares y malas.</p>' : ''}
       ${fxNote ? `<p class="fa-note">${escapeHTML(fxNote)}</p>` : ''}
     </section>
+
+    ${badFields.length ? `
+      <section class="fa-alert is-error" role="alert" id="fa-inconsistent">
+        <strong>⚠️ Hay datos que no cuadran:</strong>
+        ${badFields.map((k) => escapeHTML(FIELD_LABELS[k].toLowerCase())).join(', ')}.
+        Parece que se leyó un porcentaje o una cifra de otra tabla. Corrígelos en “Datos extraídos del PDF”;
+        mientras, esas razones salen como “Revisar dato” y no cuentan para el puntaje.
+      </section>
+    ` : ''}
 
     ${GROUPS.map((g) => `
       <section class="fa-group">
@@ -392,7 +438,7 @@ function renderResults(ctx) {
 
 function renderRatioCard(r, escapeHTML) {
   return `
-    <article class="card fa-ratio" data-ratio="${r.id}">
+    <article class="card fa-ratio is-${r.verdict}" data-ratio="${r.id}">
       <div class="fa-ratio-head">
         <h3 class="fa-ratio-name">${escapeHTML(r.name)}</h3>
         <span class="fa-verdict is-${r.verdict}">${VERDICT_LABEL[r.verdict]}</span>
@@ -403,8 +449,9 @@ function renderRatioCard(r, escapeHTML) {
         <dt>Fórmula</dt><dd>${escapeHTML(r.formula)}</dd>
         ${r.substituted ? `<dt>Con sus números</dt><dd class="num">${escapeHTML(r.substituted)}</dd>` : ''}
         ${r.extra ? `<dt>Además</dt><dd>${escapeHTML(r.extra)}</dd>` : ''}
-        <dt>${r.verdict === 'na' ? 'Qué falta' : '¿Es bueno para la empresa?'}</dt><dd>${escapeHTML(r.explanation)}</dd>
+        <dt>${r.verdict === 'na' ? 'Qué falta' : r.verdict === 'revisar' ? 'Qué pasó' : '¿Es bueno para la empresa?'}</dt><dd>${escapeHTML(r.explanation)}</dd>
       </dl>
+      ${r.note ? `<p class="fa-ratio-note" data-note="${r.id}">⏱ ${escapeHTML(r.note)}</p>` : ''}
     </article>
   `;
 }
@@ -643,7 +690,7 @@ function renderHistory(saved, escapeHTML, ctx) {
       ${st.selecting ? '<p class="fa-note fa-select-hint">Palomea los análisis que quieras borrar o comparar.</p>' : ''}
       <ul class="fa-hist-list">
         ${saved.map((a) => {
-          const { summary } = evaluateForm(a.form, usdMxn);
+          const { summary } = evaluateForm(a.form, usdMxn, { periodEnd: a.periodEnd, priceAt: a.priceAt });
           const checked = st.selected.has(a.id);
           const open = st.savedId === a.id;
           const body = `
@@ -676,7 +723,7 @@ function openSaved(a, ctx) {
     file: { fromHistory: true, title: analysisTitle(a), name: a.fileName, savedAt: a.savedAt },
     error: '',
     progress: null,
-    extraction: { fields: a.sources || {}, warnings: a.warnings || [], year: a.year, pageCount: null },
+    extraction: { fields: a.sources || {}, warnings: a.warnings || [], year: a.year, periodEnd: a.periodEnd || '', pageCount: null },
     form: { ...a.form },
     quote: null,
     fetching: false,
@@ -697,6 +744,7 @@ function saveCurrent(ctx) {
     id: st.savedId,
     fileName: st.file?.fromHistory ? undefined : st.file?.name,
     year: st.extraction?.year ?? null,
+    periodEnd: st.extraction?.periodEnd || '',
     form: st.form,
     priceAt: st.priceAt,
     extraction: st.extraction,
