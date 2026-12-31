@@ -44,6 +44,7 @@ import {
 } from './views-security.js';
 import { withDerivedCache } from './derived-cache.js';
 import { buildExpenseClassifier, suggestExpenseAccount } from './expense-classifier.js';
+import { detectExpenseAnomalies, dismissAnomaly, ANOMALY_LABELS } from './expense-anomalies.js';
 import {
   computePortfolioSummary,
   getGbmAvailableBalance,
@@ -1036,6 +1037,7 @@ function renderResumen() {
     includeAmortization: true,
   });
   const today = getTodayISO();
+  const anomalies = detectExpenseAnomalies(appState.transactions, appState.accounts, { today });
   const pendingTasks = appState.tasks
     .filter((t) => !t.completed)
     .sort((a, b) => {
@@ -1068,6 +1070,16 @@ function renderResumen() {
         <div>
           <div class="fw-750 fs-13_5">🔔 ${dueAlerts.length} ${dueAlerts.length === 1 ? 'alerta de Pasivo próxima' : 'alertas de Pasivo próximas'}</div>
           <div class="fs-12 c-secondary mt-2">${escapeHTML(dueAlerts[0].title)} ${dueAlerts[0].amount ? `· ${formatCurrency(dueAlerts[0].amount)}` : ''}</div>
+        </div>
+        <span class="fw-800">→</span>
+      </div>
+    ` : ''}
+
+    ${anomalies.length > 0 ? `
+      <div id="go-anomalies-banner" class="alert-banner-card ${anomalies.some((a) => a.flags.some((f) => f.severity === 'alta')) ? 'overdue' : ''}" role="button" tabindex="0">
+        <div>
+          <div class="fw-750 fs-13_5">🕵️ ${anomalies.length} ${anomalies.length === 1 ? 'gasto raro para revisar' : 'gastos raros para revisar'}</div>
+          <div class="fs-12 c-secondary mt-2">${escapeHTML(anomalies[0].flags[0].reason)}</div>
         </div>
         <span class="fw-800">→</span>
       </div>
@@ -1207,6 +1219,12 @@ function renderResumen() {
   document.getElementById('go-price-alerts-banner')?.addEventListener('click', () => {
     ui.invViewMode = 'portafolio';
     navigateToTab('inversiones');
+  });
+
+  const anomaliesBanner = document.getElementById('go-anomalies-banner');
+  anomaliesBanner?.addEventListener('click', openAnomaliesModal);
+  anomaliesBanner?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openAnomaliesModal(); }
   });
 
   document.getElementById('go-alerts-banner')?.addEventListener('click', () => {
@@ -2283,6 +2301,59 @@ function bindTaskRowEvents() {
 /* =========================================================
    MODAL: NUEVO / EDITAR ASIENTO (SIMPLE + MULTI-CUENTA + PRESUPUESTO)
    ========================================================= */
+/** IA local: lista de gastos raros con "Está bien" (no volver a avisar) o "Ver asiento". */
+function openAnomaliesModal() {
+  const render = () => {
+    const list = detectExpenseAnomalies(appState.transactions, appState.accounts, { today: getTodayISO() });
+    if (!list.length) {
+      closeModal();
+      return;
+    }
+    els.modalSheet.innerHTML = `
+      <div class="sheet-handle"></div>
+      <div class="sheet-header">
+        <h2 class="sheet-title">🕵️ Gastos raros</h2>
+        <button class="sheet-close" id="close-modal" type="button" aria-label="Cerrar">✕</button>
+      </div>
+      <p class="fs-12 c-secondary m-0-0-14">
+        Tu IA compara cada gasto de los últimos 30 días con tus gastos anteriores, dentro del teléfono.
+        Si todo está bien, márcalo y no volverá a avisar.
+      </p>
+      ${list.map((a) => `
+        <div class="card mb-12" data-anomaly="${escapeHTML(a.txId)}">
+          <div class="d-flex justify-between items-center gap-8">
+            <strong>${a.account.icon} ${escapeHTML(a.concept || 'Sin concepto')}</strong>
+            <span class="num fw-750 text-red">${formatCurrency(a.amount)}</span>
+          </div>
+          <div class="fs-12 c-secondary mt-2">${escapeHTML(a.date)} · ${escapeHTML(a.account.name)}</div>
+          ${a.flags.map((f) => `
+            <div class="fs-12_5 mt-8"><strong>${ANOMALY_LABELS[f.type].icon} ${ANOMALY_LABELS[f.type].title}.</strong> ${escapeHTML(f.reason)}</div>
+          `).join('')}
+          <div class="btn-row mt-8">
+            <button class="btn btn-secondary flex-1" data-anomaly-view="${escapeHTML(a.txId)}" type="button">Ver asiento</button>
+            <button class="btn btn-primary flex-1" data-anomaly-ok="${escapeHTML(a.txId)}" type="button">✓ Está bien</button>
+          </div>
+        </div>
+      `).join('')}
+    `;
+    document.getElementById('close-modal').addEventListener('click', closeModal);
+    els.modalSheet.querySelectorAll('[data-anomaly-ok]').forEach((btn) => btn.addEventListener('click', () => {
+      const item = list.find((a) => a.txId === btn.dataset.anomalyOk);
+      const idx = appState.transactions.findIndex((t) => t.id === btn.dataset.anomalyOk);
+      if (!item || idx < 0) return;
+      appState.transactions[idx] = dismissAnomaly(appState.transactions[idx], item.flags.map((f) => f.type));
+      persistAndRender('Listo, no volverá a avisar de ese gasto');
+      render();
+    }));
+    els.modalSheet.querySelectorAll('[data-anomaly-view]').forEach((btn) => btn.addEventListener('click', () => {
+      const tx = appState.transactions.find((t) => t.id === btn.dataset.anomalyView);
+      if (tx) openTransactionModal(tx);
+    }));
+  };
+  openModal();
+  render();
+}
+
 function openTransactionModal(existingTx = null, defaultKind = 'gasto', prefill = null) {
   const isEdit = Boolean(existingTx);
   const existingLines = existingTx ? getTransactionLines(existingTx) : [];
@@ -2686,8 +2757,15 @@ function openTransactionModal(existingTx = null, defaultKind = 'gasto', prefill 
         }
       }
 
+      // IA local: avisar en el momento si el gasto nuevo se ve raro (el detalle queda en el Resumen)
+      const anomaly = !isEdit && payload.kind === 'gasto'
+        ? detectExpenseAnomalies(appState.transactions, appState.accounts, { today: getTodayISO() }).find((a) => a.txId === payload.id)
+        : null;
+
       closeModal();
-      persistAndRender(isEdit ? 'Asiento actualizado' : 'Asiento registrado (Por revisar)');
+      persistAndRender(anomaly
+        ? `⚠️ ${ANOMALY_LABELS[anomaly.flags[0].type].title}: revísalo en el Resumen`
+        : (isEdit ? 'Asiento actualizado' : 'Asiento registrado (Por revisar)'));
 
       if (!isEdit) {
         const liabCredits = getLiabilityCreditsInTx(payload, appState.accounts);
