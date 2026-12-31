@@ -43,6 +43,7 @@ import {
   markBackupDone,
 } from './views-security.js';
 import { withDerivedCache } from './derived-cache.js';
+import { buildExpenseClassifier, suggestExpenseAccount } from './expense-classifier.js';
 import {
   computePortfolioSummary,
   getGbmAvailableBalance,
@@ -2293,6 +2294,11 @@ function openTransactionModal(existingTx = null, defaultKind = 'gasto', prefill 
         { accountId: existingTx?.debitAccountId || appState.accounts[0]?.id || '', side: 'debit', amount: existingTx ? String(existingTx.amount) : (prefill?.amount ? String(prefill.amount) : '') },
         { accountId: existingTx?.creditAccountId || appState.accounts[1]?.id || '', side: 'credit', amount: existingTx ? String(existingTx.amount) : (prefill?.amount ? String(prefill.amount) : '') },
       ];
+  // IA local: aprende de tus gastos para sugerir la categoría según el concepto (solo en asientos nuevos).
+  // Si eliges la categoría a mano, la sugerencia ya no la cambia.
+  const expenseModel = isEdit ? null : buildExpenseClassifier(appState.transactions, appState.accounts);
+  let primaryChosenByHand = false;
+  let suggestTimer = null;
 
   const renderModalContent = (preserveValues = null) => {
     const accounts = [...appState.accounts].sort((a, b) =>
@@ -2397,6 +2403,7 @@ function openTransactionModal(existingTx = null, defaultKind = 'gasto', prefill 
               <select id="tx-primary" class="select">
                 ${primaryOptions.map((a) => `<option value="${a.id}" ${a.id === defaultPrimary ? 'selected' : ''}>${a.icon} [${escapeHTML(a.code || '')}] ${escapeHTML(a.name)}</option>`).join('')}
               </select>
+              ${expenseModel && selectedKind === 'gasto' ? '<small id="tx-ai-hint" class="d-block mt-4 fs-11_5 c-secondary" aria-live="polite"></small>' : ''}
             </div>
             ${showSecondary ? `
               <div class="form-group">
@@ -2540,8 +2547,32 @@ function openTransactionModal(existingTx = null, defaultKind = 'gasto', prefill 
       renderModalContent({ ...d, primaryAccountId: d.secondaryAccountId, secondaryAccountId: d.primaryAccountId });
     });
 
+    const applySuggestion = () => {
+      const hint = document.getElementById('tx-ai-hint');
+      const select = document.getElementById('tx-primary');
+      if (!hint || !select || primaryChosenByHand) return;
+      const concept = document.getElementById('tx-concept')?.value || '';
+      const s = suggestExpenseAccount(expenseModel, concept);
+      const acc = s && primaryOptions.some((a) => a.id === s.accountId) ? getAccount(s.accountId) : null;
+      if (!acc) { hint.textContent = ''; return; }
+      if (select.value !== acc.id) {
+        select.value = acc.id;
+        updatePreview();
+      }
+      hint.textContent = `🤖 Sugerido por tu IA: ${acc.icon} ${acc.name} (${Math.round(s.confidence * 100)}% segura)`;
+    };
+
+    document.getElementById('tx-concept')?.addEventListener('input', () => {
+      clearTimeout(suggestTimer);
+      suggestTimer = setTimeout(applySuggestion, 180);
+    });
     document.getElementById('tx-amount')?.addEventListener('input', updatePreview);
-    document.getElementById('tx-primary')?.addEventListener('change', updatePreview);
+    document.getElementById('tx-primary')?.addEventListener('change', () => {
+      primaryChosenByHand = true;
+      const hint = document.getElementById('tx-ai-hint');
+      if (hint) hint.textContent = '';
+      updatePreview();
+    });
     document.getElementById('tx-secondary')?.addEventListener('change', updatePreview);
     document.getElementById('tx-date')?.addEventListener('change', updatePreview);
 
@@ -2564,6 +2595,7 @@ function openTransactionModal(existingTx = null, defaultKind = 'gasto', prefill 
       btn.addEventListener('click', () => {
         const d = draft();
         selectedKind = btn.dataset.txkind;
+        primaryChosenByHand = false;
         renderModalContent({ ...d, primaryAccountId: '', secondaryAccountId: '' });
       });
     });
@@ -2721,6 +2753,7 @@ function openTransactionModal(existingTx = null, defaultKind = 'gasto', prefill 
     });
 
     updatePreview();
+    applySuggestion(); // concepto ya escrito (por ejemplo, al convertir una proyección de flujo)
   };
 
   openModal();
