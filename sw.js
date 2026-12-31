@@ -1,4 +1,4 @@
-const CACHE_NAME = 'balancet-cache-v39';
+const CACHE_NAME = 'balancet-cache-v40';
 const ASSETS = [
   './',
   './index.html',
@@ -17,6 +17,7 @@ const ASSETS = [
   './js/derived-cache.js',
   './js/expense-classifier.js',
   './js/expense-anomalies.js',
+  './js/spending-forecast.js',
   './js/yield-accounts.js',
   './js/views-yield.js',
   './js/yield-compare.js',

@@ -9,8 +9,15 @@ test('avisa de un cobro doble, lo explica y "Está bien" lo quita', async ({ pag
   await page.click('[data-quick="gasto"]');
   await page.fill('#tx-concept', 'Spotify');
   await page.fill('#tx-amount', '129');
+  // El aviso dura 2.4 s: se anota cada texto que muestra para no depender de la velocidad de la prueba
+  await page.evaluate(() => {
+    const toast = document.getElementById('toast');
+    window.__toasts = [];
+    new MutationObserver(() => window.__toasts.push(toast.textContent))
+      .observe(toast, { childList: true, characterData: true, subtree: true });
+  });
   await page.locator('#tx-form [type=submit]').click();
-  await expect(page.locator('#toast')).toContainText('Posible cobro doble');
+  await expect.poll(() => page.evaluate(() => window.__toasts.join(' | '))).toContain('Posible cobro doble');
 
   // En el Resumen queda el aviso con su explicación
   const banner = page.locator('#go-anomalies-banner');

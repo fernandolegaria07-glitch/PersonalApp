@@ -17,6 +17,7 @@ import {
   getWeekStartISO,
   addDaysISO,
   createSampleData,
+  getFullHistoryTransactions,
 } from './accounting.js';
 import {
   initStorage,
@@ -45,6 +46,7 @@ import {
 import { withDerivedCache } from './derived-cache.js';
 import { buildExpenseClassifier, suggestExpenseAccount } from './expense-classifier.js';
 import { detectExpenseAnomalies, dismissAnomaly, ANOMALY_LABELS } from './expense-anomalies.js';
+import { forecastMonthSpending } from './spending-forecast.js';
 import {
   computePortfolioSummary,
   getGbmAvailableBalance,
@@ -1038,6 +1040,7 @@ function renderResumen() {
   });
   const today = getTodayISO();
   const anomalies = detectExpenseAnomalies(appState.transactions, appState.accounts, { today });
+  const spendForecast = forecastMonthSpending(getFullHistoryTransactions(appState), appState.accounts, { today, budgets: appState.budgets });
   const pendingTasks = appState.tasks
     .filter((t) => !t.completed)
     .sort((a, b) => {
@@ -1116,6 +1119,8 @@ function renderResumen() {
         <div class="kpi-value num text-red">${signedCurrency(summary.monthExpenses, '-')}</div>
       </div>
     </section>
+
+    ${renderSpendForecastHTML(spendForecast)}
 
     <button id="go-reporte-banner" class="report-banner" type="button">
       <div>
@@ -2301,6 +2306,44 @@ function bindTaskRowEvents() {
 /* =========================================================
    MODAL: NUEVO / EDITAR ASIENTO (SIMPLE + MULTI-CUENTA + PRESUPUESTO)
    ========================================================= */
+/** IA local: tarjeta "Este mes vas para…" del Resumen. */
+function renderSpendForecastHTML(f) {
+  if (!f) return '';
+  const monthName = (m) => formatMonthLabel(m).split(' ')[0].toLowerCase();
+  const pct = f.forecast > 0 ? Math.min(100, Math.round((f.spentSoFar / f.forecast) * 100)) : 0;
+  const vs = f.vsLastMonthPct === null ? '' : `
+    <div class="fs-12 mt-6 ${f.vsLastMonthPct > 0 ? 'c-red' : 'text-green'}">
+      ${f.vsLastMonthPct > 0 ? '↑' : f.vsLastMonthPct < 0 ? '↓' : '='} ${Math.abs(f.vsLastMonthPct)}% vs ${monthName(f.lastMonth.month)} (${formatCurrency(f.lastMonth.total)})
+    </div>`;
+  const cats = f.categories.slice(0, 4).map((c) => `
+    <div class="d-flex justify-between fs-12_5 mt-6">
+      <span>${c.account.icon} ${escapeHTML(c.account.name)}</span>
+      <span class="num ${c.overBudget ? 'c-red fw-750' : ''}">
+        ${formatCurrency(c.forecast)}${c.budget ? ` / ${formatCurrency(c.budget)}${c.overBudget ? ' ⚠️' : ''}` : ''}
+      </span>
+    </div>
+  `).join('');
+  const how = f.method === 'ritmo'
+    ? 'Con tu ritmo de este mes (aún no hay 2 meses completos de historial).'
+    : `${Math.round(f.weightPace * 100)}% tu ritmo de este mes + ${100 - Math.round(f.weightPace * 100)}% tu historial (${formatCurrency(f.baseline)}).`;
+  return `
+    <section id="spend-forecast" class="card">
+      <div class="fs-12 c-secondary">🔮 Predicción de tu IA · ${formatMonthLabel(f.month)}</div>
+      <div class="fw-800 fs-20 mt-2">Vas para <span class="num">${formatCurrency(f.forecast)}</span></div>
+      <div class="fs-12 c-secondary mt-2">
+        Entre <span class="num">${formatCurrency(f.low)}</span> y <span class="num">${formatCurrency(f.high)}</span>
+        · llevas <span class="num">${formatCurrency(f.spentSoFar)}</span> (día ${f.dayOfMonth} de ${f.totalDays})
+      </div>
+      <div class="progress-bar-track"><div class="progress-bar-fill" style="width:${pct}%"></div></div>
+      ${vs}
+      ${cats ? `<div class="mt-8">${cats}</div>` : ''}
+      <div class="fs-11_5 c-secondary mt-8">
+        ${how}${f.backtest ? ` En tus meses pasados se equivocó ±${Math.round(f.backtest.medianErrorPct)}% en promedio.` : ''}
+      </div>
+    </section>
+  `;
+}
+
 /** IA local: lista de gastos raros con "Está bien" (no volver a avisar) o "Ver asiento". */
 function openAnomaliesModal() {
   const render = () => {
